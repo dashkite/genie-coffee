@@ -78,4 +78,39 @@ export default test "Audit Fixes Automation", { targets: [ "audit" ] }, [
       params = paramMatch[ 1 ].split ","
       assert ( params.length <= 3 )
 
+  test "warns when unfixed issues marked as fixable remain in lint cache", ->
+    tempFile = path.join os.tmpdir(), "genie-coffee-warn-#{ Date.now() }.coffee"
+    lintCacheDir = path.join ".genie/coffee", "lint", path.dirname tempFile
+    lintCacheFile = path.join ".genie/coffee", "lint", tempFile
+    code = "value = 1"
+
+    captured = []
+    originalWarn = console.warn
+    console.warn = ( args... ) ->
+      captured.push args.join " "
+
+    try
+      fs.mkdirSync lintCacheDir, recursive: true
+      fs.writeFileSync tempFile, code, "utf8"
+      fs.writeFileSync lintCacheFile, JSON.stringify(
+        issues: [
+          code: "english-operators"
+          line: 1
+          message: "Forbidden English operator."
+        ]
+      ), "utf8"
+
+      context =
+        source: path: tempFile
+        input: code
+
+      await auditFix context
+      assert ( captured.some ( msg ) ->
+        ( msg.includes "unfixed issue marked as fixable" ) && ( msg.includes "english-operators" )
+      )
+    finally
+      console.warn = originalWarn
+      fs.rmSync tempFile, force: true
+      fs.rmSync lintCacheFile, force: true
+
 ]

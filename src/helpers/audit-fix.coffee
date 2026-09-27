@@ -1,8 +1,16 @@
 import execa from "execa"
 import fs from "node:fs"
 import path from "node:path"
+import chalk from "chalk"
 import yaml from "js-yaml"
 import { checkSemanticRules } from "./audit"
+
+isPretty = ->
+  not Boolean(
+    process.env.CI or
+    process.env.NO_COLOR or
+    process.env.TERM == "dumb"
+  )
 
 lintRulesFile = path.join __dirname, "lint-rules.yaml"
 lintRulesConfig = yaml.load fs.readFileSync lintRulesFile, "utf8"
@@ -77,6 +85,7 @@ auditFix = ( context ) ->
     cachedAuditIssues = await checkSemanticRules input, source.path
 
   unfixableLintIssues = []
+  fixableRemainingIssues = []
   if fs.existsSync lintCachePath
     try
       lintData = JSON.parse fs.readFileSync lintCachePath, "utf8"
@@ -88,8 +97,19 @@ auditFix = ( context ) ->
             code: issue.code
             message: issue.message ? issue.text
           }
+        else
+          fixableRemainingIssues.push issue
     catch
       null
+
+  if fixableRemainingIssues.length > 0
+    for issue in fixableRemainingIssues
+      ruleDesc = if issue.message? then ": #{ issue.message }" else ""
+      loc = if issue.line? then " (line #{ issue.line })" else ""
+      if isPretty()
+        console.warn chalk.yellow "  ⚠ Warning: #{ source.path } has an unfixed issue marked as fixable: #{ issue.code }#{ loc }#{ ruleDesc }"
+      else
+        console.warn "Warning: #{ source.path } has an unfixed issue marked as fixable: #{ issue.code }#{ loc }#{ ruleDesc }"
 
   allIssues = [ cachedAuditIssues..., unfixableLintIssues... ]
 
