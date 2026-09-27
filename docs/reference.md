@@ -58,7 +58,7 @@ Semantically evaluates the CoffeeScript source files against architectural DashK
 
 ### `coffee:audit:fix`
 
-Evaluates CoffeeScript source files for semantic audit violations (or reads cached markers from `coffee:audit`) and invokes the embedded language model to refactor and remediate the source files in place. The refactoring prompt emulates the ephemeral system prompt injection used in Dust Bunny's continuous alignment loop. This task is hooked into the standard `audit:fix` lifecycle task.
+Runs `coffee:lint:fix` and `coffee:lint` as prerequisites to clear and isolate unfixable lint violations, then evaluates CoffeeScript source files for remaining semantic audit and lint issues (such as high function arity `max-params`). Invokes the embedded language model to refactor and remediate the source files in place. The refactoring prompt emulates the ephemeral system prompt injection used in Dust Bunny's continuous alignment loop. This task is hooked into the standard `audit:fix` lifecycle task.
 
 ### `coffee:audit:clean`
 

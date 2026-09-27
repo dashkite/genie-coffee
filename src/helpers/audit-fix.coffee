@@ -1,7 +1,16 @@
 import execa from "execa"
 import fs from "node:fs"
 import path from "node:path"
+import yaml from "js-yaml"
 import { checkSemanticRules } from "./audit"
+
+lintRulesFile = path.join __dirname, "lint-rules.yaml"
+lintRulesConfig = yaml.load fs.readFileSync lintRulesFile, "utf8"
+fixableLintCodes = new Set(
+  lintRulesConfig
+    .filter ( rule ) -> rule.fix?
+    .map ( rule ) -> rule.id
+)
 
 auditFixSource = ( input, filePath = "source.coffee", issues = null ) ->
   if ! issues?
@@ -12,8 +21,11 @@ auditFixSource = ( input, filePath = "source.coffee", issues = null ) ->
 
   xmlNodes =
     for issue in issues
-      """<issue task="audit" file="#{ filePath }" line="#{ issue.line }" severity="warn">
-  <message>#{ issue.message }</message>
+      task = issue.task ? (if issue.code? then "lint" else "audit")
+      codeAttr = if issue.code? then " code=\"#{ issue.code }\"" else ""
+      msg = issue.message ? issue.text
+      """<issue task="#{ task }" file="#{ filePath }" line="#{ issue.line }"#{ codeAttr } severity="warn">
+  <message>#{ msg }</message>
 </issue>"""
 
   issuesXml = xmlNodes.join "\n"
@@ -51,27 +63,51 @@ auditFix = ( context ) ->
   { source, input } = context
   return context unless input?
 
-  cachePath = path.join ".genie/coffee", "audit", source.path
-  cachedIssues = null
+  auditCachePath = path.join ".genie/coffee", "audit", source.path
+  lintCachePath = path.join ".genie/coffee", "lint", source.path
 
-  if fs.existsSync path.join ".genie/coffee", "audit"
+  cachedAuditIssues = []
+  if fs.existsSync auditCachePath
     try
-      data = JSON.parse fs.readFileSync cachePath, "utf8"
-      cachedIssues = data.issues ? []
+      auditData = JSON.parse fs.readFileSync auditCachePath, "utf8"
+      cachedAuditIssues = auditData.issues ? []
     catch
-      cachedIssues = []
+      cachedAuditIssues = []
+  else
+    cachedAuditIssues = await checkSemanticRules input, source.path
 
-  if cachedIssues? && ( cachedIssues.length == 0 )
+  unfixableLintIssues = []
+  if fs.existsSync lintCachePath
+    try
+      lintData = JSON.parse fs.readFileSync lintCachePath, "utf8"
+      for issue in lintData.issues ? []
+        if ( ! issue.code? ) || ( ! fixableLintCodes.has issue.code )
+          unfixableLintIssues.push {
+            task: "lint"
+            line: issue.line
+            code: issue.code
+            message: issue.message ? issue.text
+          }
+    catch
+      null
+
+  allIssues = [ cachedAuditIssues..., unfixableLintIssues... ]
+
+  if allIssues.length == 0
     return context
 
   try
-    fixed = await auditFixSource input, source.path, cachedIssues
+    fixed = await auditFixSource input, source.path, allIssues
     if ( fixed? ) && ( fixed != input )
       fs.writeFileSync source.path, fixed, "utf8"
       console.log "Audit fixed #{ source.path }"
       context.input = fixed
       try
-        fs.unlinkSync cachePath
+        fs.unlinkSync auditCachePath
+      catch
+        null
+      try
+        fs.unlinkSync lintCachePath
       catch
         null
   catch error

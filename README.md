@@ -121,9 +121,9 @@ Violations are emitted using the same structured XML `issue` format as the linte
 
 ### Semantic Auto-Fixing (`coffee:audit:fix`)
 
-Genie Coffee includes an automated semantic remediation task (`coffee:audit:fix`), hooked into the lifecycle `audit:fix` task. When executed, it identifies CoffeeScript files containing architectural violations (reading from the audit cache or dynamically evaluating rules) and emulates the ephemeral prompt injection performed by Dust Bunny.
+Genie Coffee includes an automated semantic remediation task (`coffee:audit:fix`), hooked into the lifecycle `audit:fix` task. When executed, it runs `coffee:lint:fix` and `coffee:lint` as prerequisites to clear deterministic regex fixes and isolate remaining unfixable lint violations (such as high function arity `max-params`). It then aggregates these remaining lint issues with architectural audit violations, emulating the ephemeral prompt injection performed by Dust Bunny.
 
-It packages the detected XML issues and the original source into an alignment prompt directing the generative language model to refactor the code in accordance with DashKite guidelines. The refactored code is written to disk, and the audit cache for modified files is invalidated so subsequent verification runs confirm full alignment.
+It packages the detected XML issues and the original source into an alignment prompt directing the generative language model to refactor the code in accordance with DashKite guidelines. The refactored code is written to disk, and both lint and audit task cache markers for modified files are invalidated so subsequent verification runs confirm full alignment.
 
 ## Other Resources
 

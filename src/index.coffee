@@ -69,7 +69,7 @@ export default ( Genie ) ->
 
   Genie.on "audit:clean", "coffee:audit:clean"
 
-  Genie.define "coffee:audit:fix", M.start [
+  Genie.define "coffee:audit:fix", [ "coffee:lint:fix", "coffee:lint" ], M.start [
     T.glob targets
     M.read
     auditFix

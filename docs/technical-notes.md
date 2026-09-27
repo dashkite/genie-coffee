@@ -57,10 +57,12 @@ When a subsequent run evaluates an unmodified file, the combinator bypasses CPU-
 
 ### Semantic Audit Remediation (`audit:fix`)
 
-While deterministic syntactic violations are auto-fixed via regex patterns in `fix.coffee`, architectural guidelines (such as function length, contract boundaries, abbreviation expansion, and combinator decomposition) require semantic reasoning to resolve.
+While deterministic syntactic violations are auto-fixed via regex patterns in `fix.coffee`, architectural guidelines and complex lint warnings (such as function arity `max-params`, function length, contract boundaries, abbreviation expansion, and combinator decomposition) require semantic reasoning to resolve.
 
-The `coffee:audit:fix` pipeline emulates the ephemeral prompt injection mechanism originally designed for Dust Bunny's interactive agent hooks (`[SYSTEM BACKGROUND ALIGNMENT]`). When invoked:
-1. It checks the `.genie/coffee/audit` task cache for existing issues, falling back to static LLM evaluation (`checkSemanticRules`) if the cache is absent. Files with zero violations are bypassed immediately.
-2. For each file with detected issues, it constructs an alignment prompt containing the serialized XML diagnostics and the raw source code.
-3. It invokes `agy` in non-interactive print mode (`--dangerously-skip-permissions --print`) with explicit output boundaries (`<fixed_code>`), instructing the model to rewrite the CoffeeScript source to resolve all violations while preserving functional contracts and adhering to DashKite formatting rules.
-4. The extracted compliant code overwrites the source file on disk, and the corresponding `.genie/coffee/audit` cache marker is purged so subsequent audits re-verify the modified source.
+To ensure deterministic fixes are handled prior to invoking the language model, `coffee:audit:fix` declares `coffee:lint:fix` and `coffee:lint` as prerequisite dependencies. When invoked:
+1. `coffee:lint:fix` applies all regex substitutions across target files.
+2. `coffee:lint` re-evaluates the targets and refreshes the `.genie/coffee/lint` task cache with only the remaining unfixable lint violations (such as high function arity `max-params`).
+3. For each file, `auditFix` aggregates semantic audit issues (from `.genie/coffee/audit` or `checkSemanticRules`) with any remaining unfixable lint diagnostics. Files with zero violations are bypassed immediately.
+4. For each file with detected issues, it constructs an alignment prompt containing the serialized XML diagnostics and the raw source code.
+5. It invokes `agy` in non-interactive print mode (`--dangerously-skip-permissions --print`) with explicit output boundaries (`<fixed_code>`), instructing the model to rewrite the CoffeeScript source to resolve all violations while preserving functional contracts and adhering to DashKite formatting rules.
+6. The extracted compliant code overwrites the source file on disk, and the corresponding `.genie/coffee/audit` and `.genie/coffee/lint` cache markers are purged so subsequent verification passes re-evaluate the modified source.

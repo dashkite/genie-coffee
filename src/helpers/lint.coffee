@@ -258,11 +258,11 @@ lint = do ({ warn, error } = {}) ->
       else ""
 
     seenIssues = new Set()
-    emitIssue = ( text, isError, code, line ) ->
+    emitIssue = ( text, isError, code, line, message ) ->
       key = "#{code}:#{line}"
       return if seenIssues.has key
       seenIssues.add key
-      context.issues.push { text, isError, code }
+      context.issues.push { text, isError, code, line, message }
 
     # 1. Process ESLint Messages
     for { messages } in results
@@ -278,7 +278,7 @@ lint = do ({ warn, error } = {}) ->
         formatted = format transposed, excerpt, source.path
         
         text = if header then "#{header}\n#{formatted}" else formatted
-        emitIssue text, error == transposed.severity, transposed.code, transposed.line
+        emitIssue text, error == transposed.severity, transposed.code, transposed.line, transposed.message
 
     # 2. Process Custom CoffeeScript Static Rules
     if lines?
@@ -289,7 +289,7 @@ lint = do ({ warn, error } = {}) ->
         formatted = format message, excerpt, source.path
         
         text = if header then "#{header}\n#{formatted}" else formatted
-        emitIssue text, error == message.severity, message.code, message.line
+        emitIssue text, error == message.severity, message.code, message.line, message.message
 
       # 3. Process Custom CoffeeScript Block Rules
       blockMessages = checkBlockRules lines
@@ -299,7 +299,7 @@ lint = do ({ warn, error } = {}) ->
         formatted = format message, excerpt, source.path
         
         text = if header then "#{header}\n#{formatted}" else formatted
-        emitIssue text, error == message.severity, message.code, message.line
+        emitIssue text, error == message.severity, message.code, message.line, message.message
 
     context
 

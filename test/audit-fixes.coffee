@@ -59,4 +59,23 @@ export default test "Audit Fixes Automation", { targets: [ "audit" ] }, [
       finally
         fs.rmSync tempFile, force: true
 
+  test "remediates high-arity functions flagged by max-params lint warnings",
+    { wait: 180000 }, ->
+      code = """
+        resolveSourceDiskPath = ( sourceUrl, destination, root, moduleGraph ) ->
+          fileName = path.basename sourceUrl
+          path.join destination, fileName
+      """
+      issues = [
+        task: "lint"
+        line: 1
+        code: "max-params"
+        message: "Function has too many parameters (4). Maximum allowed is 3."
+      ]
+      fixed = await auditFixSource code, "bundle.coffee", issues
+      paramMatch = fixed.match /resolveSourceDiskPath\s*=\s*\((.*?)\)/
+      assert paramMatch?
+      params = paramMatch[ 1 ].split ","
+      assert ( params.length <= 3 )
+
 ]
