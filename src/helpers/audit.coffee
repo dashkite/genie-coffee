@@ -59,6 +59,21 @@ checkSemanticRules = ( input, filePath = "source.coffee" ) ->
 
   issues
 
+formatIssue = ({ line, message }, excerpt, file) ->
+  if isPretty()
+    pipe = chalk.dim "│"
+    loc = chalk.dim "    ↳ line #{ line }"
+    msg = "      #{ pipe } " + chalk.yellow "⚠ #{ message }"
+    if excerpt? and excerpt.length > 0
+      codeBlock = "      #{ pipe } #{ excerpt }"
+      "#{ loc }\n#{ codeBlock }\n#{ msg }"
+    else
+      "#{ loc }\n#{ msg }"
+  else
+    """<issue task="audit" file="#{ file }" line="#{ line }" severity="warn">
+  <message>#{ message }</message>
+</issue>"""
+
 audit = ( context ) ->
   if process.env.GENIE_COFFEE_AUDIT?
     console.warn "Genie Coffee: Audit invoked recursively"
@@ -66,32 +81,38 @@ audit = ( context ) ->
   { source, input } = context
   return context unless input?
 
+  context.issues ?= []
+  context.cacheable ?= []
+  context.cacheable.push "issues"
+
   try
     issues = await checkSemanticRules input, source.path
     lines = input.split "\n"
 
-    if issues.length > 0
-      if isPretty()
-        console.warn "\n", chalk.cyan.bold "  ◆ #{ source.path } (Audit)"
+    hasPrintedHeader = false
+    getHeader = ->
+      if ! hasPrintedHeader
+        hasPrintedHeader = true
+        if isPretty() then "\n" + chalk.cyan.bold("  ◆ #{ source.path } (Audit)") else ""
+      else ""
 
-        for issue in issues
-          pipe = chalk.dim "│"
-          loc = chalk.dim "    ↳ line #{ issue.line }"
-          msg = "      #{ pipe } " + chalk.yellow "⚠ #{ issue.message }"
+    for issue in issues
+      header = getHeader()
+      excerpt = lines[ issue.line - 1 ]?.trim()
+      formatted = formatIssue issue, excerpt, source.path
+      text = if header then "#{ header }\n#{ formatted }" else formatted
 
-          excerpt = lines[ issue.line - 1 ]?.trim()
-          if excerpt? and excerpt.length > 0
-            code = "      #{ pipe } #{ excerpt }"
-            console.warn "#{ loc }\n#{ code }\n#{ msg }"
-          else
-            console.warn "#{ loc }\n#{ msg }"
-      else
-        for issue in issues
-          console.log "<issue task=\"audit\" file=\"#{source.path}\" line=\"#{issue.line}\" severity=\"warn\"><message>#{issue.message}</message></issue>"
-  catch err
-    console.error chalk.red "Audit failed for #{source.path}: #{err.message}"
+      context.issues.push {
+        line: issue.line
+        message: issue.message
+        text
+        isError: false
+      }
+  catch error
+    console.error chalk.red "Audit failed for #{ source.path }: #{ error.message }"
 
   context
 
 export default audit
-export { audit, checkSemanticRules }
+export { audit, checkSemanticRules, formatIssue }
+

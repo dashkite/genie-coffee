@@ -5,6 +5,7 @@ import { sh, exists } from "./helpers"
 import lint from "./helpers/lint"
 import fix from "./helpers/fix"
 import audit from "./helpers/audit"
+import auditFix from "./helpers/audit-fix"
 import report from "./helpers/report"
 import Options from "./helpers/options"
 
@@ -58,6 +59,7 @@ export default ( Genie ) ->
       M.read
       audit
     ]
+    report
   ]
 
   Genie.on "audit", "coffee:audit"
@@ -66,6 +68,14 @@ export default ( Genie ) ->
     sh "rm -rf .genie/coffee/audit"
 
   Genie.on "audit:clean", "coffee:audit:clean"
+
+  Genie.define "coffee:audit:fix", M.start [
+    T.glob targets
+    M.read
+    auditFix
+  ]
+
+  Genie.on "audit:fix", "coffee:audit:fix"
 
   Genie.define "coffee:test", "build", ->
     if await exists "build/node/test/index.js"

@@ -56,6 +56,10 @@ Purges the internal linting cache by deleting the `.genie/coffee/lint` directory
 
 Semantically evaluates the CoffeeScript source files against architectural DashKite coding guidelines (defined in `src/helpers/audit-rules.yaml`) using an embedded generative language model. Emits validation errors in structured XML format. This task is hooked into the standard `audit` lifecycle task.
 
+### `coffee:audit:fix`
+
+Evaluates CoffeeScript source files for semantic audit violations (or reads cached markers from `coffee:audit`) and invokes the embedded language model to refactor and remediate the source files in place. The refactoring prompt emulates the ephemeral system prompt injection used in Dust Bunny's continuous alignment loop. This task is hooked into the standard `audit:fix` lifecycle task.
+
 ### `coffee:audit:clean`
 
 Purges the internal semantic audit cache by deleting the `.genie/coffee/audit` directory.

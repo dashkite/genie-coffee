@@ -6,6 +6,7 @@ import initializer from "../src/"
 import lintRulesTests from "./lint-rules"
 import lintFixesTests from "./lint-fixes"
 import auditRulesTests from "./audit-rules"
+import auditFixesTests from "./audit-fixes"
 
 do ->
 
@@ -23,6 +24,7 @@ do ->
     lintRulesTests
     lintFixesTests
     auditRulesTests
+    auditFixesTests
 
   ]
 
