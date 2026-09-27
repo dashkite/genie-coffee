@@ -30,10 +30,9 @@
 - id: c-style-execution
   pattern: >-
     ([a-zA-Z0-9_]+)\((?!\))
-  message: "C-style function execution. Use Lisp-style space-wrapped evaluation or omit parens."
+  message: "C-style function execution. Omit parentheses for simple arguments ('foo bar, baz'), or wrap complex sub-expressions only ('foo ( bar baz )')."
   severity: 2
   strip: true
-  fix: "$1 ("
 
 - id: line-length
   pattern: >-
@@ -44,12 +43,19 @@
 
 - id: forbidden-unless
   pattern: >-
-    \bunless\b
+    \bunless(?:\s+|$)
   message: "Forbidden English keyword 'unless'. Use symbolic 'if !'."
   severity: 2
   strip: true
-  fix:
-    unless: "if !"
+  fix: "if !"
+
+- id: negation-space
+  pattern: >-
+    !\s+([a-zA-Z0-9_@$])
+  message: "Space after negation operator '!'. Use '!$1' without space."
+  severity: 2
+  strip: true
+  fix: "!$1"
 
 - id: multiline-anonymous-combinator
   pattern: >-

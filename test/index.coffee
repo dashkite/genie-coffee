@@ -3,14 +3,16 @@ import { test, success } from "@dashkite/amen"
 import print from "@dashkite/amen-console"
 
 import initializer from "../src/"
-import rulesTests from "./rules"
+import lintRulesTests from "./lint-rules"
+import lintFixesTests from "./lint-fixes"
 
 do ->
 
   print await test "Genie Coffee", [
 
     test "import"
-    rulesTests
+    lintRulesTests
+    lintFixesTests
 
   ]
 
