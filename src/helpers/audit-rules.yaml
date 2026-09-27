@@ -1,5 +1,43 @@
 - title: "Superfluous Defensive Checks"
   description: >
-    Identify any defensive checks (like `return null unless obj?` or `if !invoice then return 0`) 
+    Identify any defensive checks (like `return null if ! obj?` or `if !invoice then return 0`) 
     that mask logic errors or unexpected nil values instead of failing fast. Defensive programming 
     should only be used when a missing value is a valid, expected domain state.
+
+- title: "Complex Anonymous Combinator Callbacks"
+  description: >
+    Identify anonymous functions in combinators (.map, .filter, .reduce, .forEach, .find) or pipeline steps
+    that span multiple lines, contain complex internal branching, or obscure readability. Allow concise 1-line
+    callbacks placed at the end of expressions (e.g. `.map ( item ) -> item.id`), but recommend extracting
+    multi-line or non-trivial callbacks into descriptive named helper functions.
+
+- title: "Function Length and Single Responsibility"
+  description: >
+    Flag functions exceeding 10 lines of code or handling multiple levels of abstraction. Functions should
+    remain small (ideally 5–10 lines) and focused on a single responsibility. Recommend decomposing large
+    functions into named helper functions or pipeline steps.
+
+- title: "No Arbitrary Abbreviations"
+  description: >
+    Identify arbitrary variable or parameter abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
+    and concatenated compound descriptors. Recommend fully spelled-out nouns scoped by namespace context.
+
+- title: "Error Handling and Exception Swallowing"
+  description: >
+    Flag code throwing primitive strings instead of Error instances, or try/catch blocks that silently swallow
+    exceptions or return fallback defaults (`null`, `false`, `{}`) instead of propagating, logging, or surfacing
+    the failure.
+
+- title: "Contract-Based Boundary Enforcement"
+  description: >
+    Ensure preconditions are strictly enforced at public external boundaries (CLI arguments, HTTP endpoints, file I/O)
+    while internal pure functions and combinators assume and trust that upstream contracts are satisfied, avoiding
+    redundant internal defensive checks.
+
+- title: "Interface Contract Return Violations and Incidental Comprehensions"
+  description: >
+    Verify function return behavior adheres to interface contracts. Flag functions designed for void operations,
+    side effects, or mutations that implicitly return internal values (e.g. Map/Set instances, cache write results,
+    builder objects) instead of terminating with a bare `return` (returning undefined). Specifically flag functions
+    ending with a `for` loop or comprehension without an explicit trailing `return` unless the contract explicitly
+    mandates returning an Array.

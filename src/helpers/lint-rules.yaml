@@ -41,3 +41,26 @@
   message: "Line exceeds 100 characters."
   severity: 1
   strip: false
+
+- id: forbidden-unless
+  pattern: >-
+    \bunless\b
+  message: "Forbidden English keyword 'unless'. Use symbolic 'if !'."
+  severity: 2
+  strip: true
+  fix:
+    unless: "if !"
+
+- id: multiline-anonymous-combinator
+  pattern: >-
+    \.\s*(?:map|filter|reduce|forEach|find)(?!\s*[:=])\b.*(?:->|=>)\s*$
+  message: "Multiline anonymous function passed to combinator. Extract to a named helper function or compress to a concise 1-liner."
+  severity: 2
+  strip: true
+
+- id: redundant-return-await
+  pattern: >-
+    \breturn\s+await\b
+  message: "Redundant 'await' on return. Omit 'await' on the return expression."
+  severity: 1
+  strip: true
