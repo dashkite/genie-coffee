@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 rm -rf build
 npx coffee --compile --transpile --inline-map --output build .
+rsync -am --include='*.yaml' --include='*/' --exclude='*' src/ build/src/

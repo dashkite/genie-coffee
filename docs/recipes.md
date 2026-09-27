@@ -6,7 +6,7 @@ A Genie preset operates as a composable plugin for the Genie task manager. Inste
 
 ## Executing CLI tasks for CoffeeScript
 
-When developers initialize this preset, it automatically registers the underlying `coffee:build` transpilation step with the higher-level Genie `build` command, and the `coffee:test` execution step with the higher-level `test` command. This ensures that CoffeeScript compilation and testing occur seamlessly as part of standard development workflows.
+When developers initialize this preset, it automatically registers the underlying `coffee:build` transpilation step with the higher-level Genie `build` command, hooks `coffee:lint` into the higher-level `lint` command, and registers the `coffee:test` execution step with the higher-level `test` command. This ensures that CoffeeScript compilation, linting, and testing occur seamlessly as part of standard development workflows.
 
 To execute the standard build pipeline:
 

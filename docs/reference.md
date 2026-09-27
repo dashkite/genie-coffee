@@ -6,7 +6,7 @@
 
 The default export is an initializer function that configures Genie tasks for CoffeeScript projects.
 
-$\text{default}(Genie: \text{object}) \rightarrow \text{void}$
+$default: genie \to \emptyset$
 
 The initializer reads the target configuration from options, and defines specific build, clean, lint, audit, and test tasks on the provided Genie instance.
 
@@ -14,7 +14,7 @@ The initializer reads the target configuration from options, and defines specifi
 
 Retrieves configuration options for the CoffeeScript preset.
 
-$\text{get}(Genie: \text{object}) \rightarrow \text{object}$
+$get: genie \to options$
 
 Merges default options with any options specified in `Genie.get("coffee")`.
 
