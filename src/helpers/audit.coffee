@@ -14,12 +14,8 @@ isPretty = ->
     process.env.TERM == "dumb"
   )
 
-audit = ( context ) ->
-  if process.env.GENIE_COFFEE_AUDIT?
-    console.warn "Genie Coffee: Audit invoked recursively"
-    return context
-  { source, input } = context
-  return context unless input?
+checkSemanticRules = ( input, filePath = "source.coffee" ) ->
+  return [] unless input?
 
   lines = input.split "\n"
   numberedLines = lines.map (line, i) -> "#{i + 1}: #{line}"
@@ -29,64 +25,73 @@ audit = ( context ) ->
 
   prompt = """
     You are an expert CoffeeScript code auditor reviewing semantic rules.
-    Review the following code file: `#{source.path}`.
-    The code has line numbers prepended.
+    Review the following code:
+    #{numberedCode}
 
     Check the code for violations of the following semantic rules:
     #{rulesText}
 
+    Do NOT use any tools. Perform only static analysis of the code provided above.
+
     If you find any violations, you MUST output them strictly in the following XML format:
-    <issue task="audit" file="#{source.path}" line="[LINE_NUMBER]" severity="warn">
+    <issue task="audit" file="#{filePath}" line="[LINE_NUMBER]" severity="warn">
       <message>[DESCRIPTION OF ISSUE]</message>
     </issue>
 
     Only output the raw XML nodes. Do NOT include markdown code blocks, explanations, or conversational text.
     If there are no violations, output exactly: <!-- OK -->
-
-    Code:
-    #{numberedCode}
   """
 
-  try
-    { stdout } = await execa "agy",
-      ["--print", prompt],
-      env:
-        "GENIE_COFFEE_AUDIT": "true"
-    output = stdout?.trim()
-    output = "" if output == "<!-- OK -->"
+  { stdout } = await execa "agy",
+    [ "--dangerously-skip-permissions", "--print", prompt ],
+    env:
+      "GENIE_COFFEE_AUDIT": "true"
 
-    if output and output.length > 0
+  output = stdout?.trim() ? ""
+  return [] if output == "<!-- OK -->"
+
+  issues = []
+  regex = /<issue[^>]*line="([^"]+)"[^>]*>[\s\S]*?<message>([\s\S]*?)<\/message>/g
+  while (match = regex.exec output) != null
+    issues.push
+      line: parseInt match[ 1 ]
+      message: match[ 2 ].trim()
+
+  issues
+
+audit = ( context ) ->
+  if process.env.GENIE_COFFEE_AUDIT?
+    console.warn "Genie Coffee: Audit invoked recursively"
+    return context
+  { source, input } = context
+  return context unless input?
+
+  try
+    issues = await checkSemanticRules input, source.path
+    lines = input.split "\n"
+
+    if issues.length > 0
       if isPretty()
         console.warn "\n", chalk.cyan.bold "  ◆ #{ source.path } (Audit)"
 
-        # Crude XML parsing for CLI
-        regex = /<issue[^>]*line="([^"]+)"[^>]*>[\s\S]*?<message>([\s\S]*?)<\/message>/g
-        hasMatch = false
-        while (match = regex.exec output) != null
-          hasMatch = true
-          line = match[1]
-          message = match[2].trim()
-
+        for issue in issues
           pipe = chalk.dim "│"
-          loc = chalk.dim "    ↳ line #{ line }"
-          msg = "      #{ pipe } " + chalk.yellow "⚠ #{ message }"
+          loc = chalk.dim "    ↳ line #{ issue.line }"
+          msg = "      #{ pipe } " + chalk.yellow "⚠ #{ issue.message }"
 
-          excerpt = lines[ parseInt(line) - 1 ]?.trim()
+          excerpt = lines[ issue.line - 1 ]?.trim()
           if excerpt? and excerpt.length > 0
             code = "      #{ pipe } #{ excerpt }"
             console.warn "#{ loc }\n#{ code }\n#{ msg }"
           else
             console.warn "#{ loc }\n#{ msg }"
-
-        if not hasMatch
-          # If the LLM disobeyed and output conversational text, just print it.
-          console.warn chalk.yellow output
       else
-        console.log output
+        for issue in issues
+          console.log "<issue task=\"audit\" file=\"#{source.path}\" line=\"#{issue.line}\" severity=\"warn\"><message>#{issue.message}</message></issue>"
   catch err
     console.error chalk.red "Audit failed for #{source.path}: #{err.message}"
 
   context
 
 export default audit
-export { audit }
+export { audit, checkSemanticRules }

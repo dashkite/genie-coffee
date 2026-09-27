@@ -1,19 +1,30 @@
 import assert from "@dashkite/assert"
-import { test, success } from "@dashkite/amen"
+import { test } from "@dashkite/amen"
 import print from "@dashkite/amen-console"
 
 import initializer from "../src/"
 import lintRulesTests from "./lint-rules"
 import lintFixesTests from "./lint-fixes"
+import auditRulesTests from "./audit-rules"
 
 do ->
 
-  print await test "Genie Coffee", [
+  activeTargets =
+    if process.env.targets?
+      process.env.targets.split /\s+/
+    else
+      [ "standard" ]
 
-    test "import"
+  suite = test "Genie Coffee", { active: activeTargets }, [
+
+    test "import", { targets: [ "standard", "lint" ] }, ->
+      assert.equal typeof initializer, "function"
+
     lintRulesTests
     lintFixesTests
+    auditRulesTests
 
   ]
 
-  process.exit if success then 0 else 1
+  await print suite
+

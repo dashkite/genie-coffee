@@ -17,7 +17,7 @@ testFix = ( input, expected ) ->
   finally
     fs.rmSync tempFile, force: true
 
-export default test "Lint Fixes Automation", [
+export default test "Lint Fixes Automation", { targets: [ "standard", "lint" ] }, [
 
   test "english-operators auto-fixes symbolic equivalents and preserves strings/comments", ->
     testFix "a and b", "a && b"
