@@ -22,6 +22,7 @@ export default test "Lint Fixes Automation", [
   test "english-operators auto-fixes symbolic equivalents and preserves strings/comments", ->
     testFix "a and b", "a && b"
     testFix "a or b", "a || b"
+    testFix "not active", "!active"
     testFix "a is b", "a == b"
     testFix "a isnt b", "a != b"
     
