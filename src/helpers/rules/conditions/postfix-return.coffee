@@ -1,6 +1,6 @@
-import registry from "./registry"
+import register from "./registry"
 
-postfixReturn = ( context, params ) ->
+condition = ( context, params ) ->
   { input, tokens } = context
   return [] unless tokens? and tokens.length > 0
 
@@ -28,7 +28,4 @@ postfixReturn = ( context, params ) ->
 
   matches
 
-registry.add "postfix-return", postfixReturn
-
-export default postfixReturn
-export { postfixReturn }
+register "postfix-return", condition

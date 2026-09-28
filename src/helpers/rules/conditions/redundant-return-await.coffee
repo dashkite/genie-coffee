@@ -1,7 +1,7 @@
-import registry from "./registry"
+import register from "./registry"
 import { walkAST } from "../ast"
 
-redundantReturnAwait = ( context, params ) ->
+condition = ( context, params ) ->
   { ast } = context
   return [] unless ast?
 
@@ -37,7 +37,4 @@ redundantReturnAwait = ( context, params ) ->
 
   matches
 
-registry.add "redundant-return-await", redundantReturnAwait
-
-export default redundantReturnAwait
-export { redundantReturnAwait }
+register "redundant-return-await", condition

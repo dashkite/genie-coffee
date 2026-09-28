@@ -1,9 +1,9 @@
-import registry from "./registry"
+import register from "./registry"
 import { walkAST } from "../ast"
 
 defaultCombinators = new Set [ "map", "filter", "reduce", "forEach", "find" ]
 
-multilineCombinator = ( context, params ) ->
+condition = ( context, params ) ->
   { ast } = context
   return [] unless ast?
 
@@ -30,7 +30,4 @@ multilineCombinator = ( context, params ) ->
 
   matches
 
-registry.add "multiline-combinator", multilineCombinator
-
-export default multilineCombinator
-export { multilineCombinator }
+register "multiline-combinator", condition

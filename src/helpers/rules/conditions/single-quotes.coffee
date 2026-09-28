@@ -1,7 +1,7 @@
-import registry from "./registry"
+import register from "./registry"
 import { getRaw } from "../tokens"
 
-singleQuotes = ( context, params ) ->
+condition = ( context, params ) ->
   { input, tokens } = context
   return [] unless tokens? and tokens.length > 0
 
@@ -24,7 +24,4 @@ singleQuotes = ( context, params ) ->
 
   matches
 
-registry.add "single-quotes", singleQuotes
-
-export default singleQuotes
-export { singleQuotes }
+register "single-quotes", condition

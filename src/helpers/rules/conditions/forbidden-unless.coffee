@@ -1,7 +1,7 @@
-import registry from "./registry"
+import register from "./registry"
 import { getRaw, consumeTrailingWhitespace } from "../tokens"
 
-forbiddenUnless = ( context, params ) ->
+condition = ( context, params ) ->
   { input, tokens } = context
   return [] unless tokens? and tokens.length > 0
 
@@ -25,7 +25,4 @@ forbiddenUnless = ( context, params ) ->
 
   matches
 
-registry.add "forbidden-unless", forbiddenUnless
-
-export default forbiddenUnless
-export { forbiddenUnless }
+register "forbidden-unless", condition

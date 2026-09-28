@@ -1,6 +1,6 @@
-import registry from "./registry"
+import register from "./registry"
 
-cStyleExecution = ( context, params ) ->
+condition = ( context, params ) ->
   { input, tokens } = context
   return [] unless tokens? and tokens.length > 0
 
@@ -25,7 +25,4 @@ cStyleExecution = ( context, params ) ->
 
   matches
 
-registry.add "c-style-execution", cStyleExecution
-
-export default cStyleExecution
-export { cStyleExecution }
+register "c-style-execution", condition

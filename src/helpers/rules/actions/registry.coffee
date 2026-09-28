@@ -1,11 +1,11 @@
 dictionary = {}
 
-add = ( key, fn ) ->
+register = ( key, fn ) ->
   dictionary[ key ] = fn
   fn
 
 get = ( key ) ->
   dictionary[ key ]
 
-export { dictionary, add, get }
-export default { dictionary, add, get }
+export { dictionary, register, register as add, get }
+export default register

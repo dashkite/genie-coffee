@@ -1,6 +1,6 @@
-import registry from "./registry"
+import register from "./registry"
 
-negationSpace = ( context, params ) ->
+condition = ( context, params ) ->
   { input, tokens } = context
   return [] unless tokens? and tokens.length > 0
 
@@ -26,7 +26,4 @@ negationSpace = ( context, params ) ->
 
   matches
 
-registry.add "negation-space", negationSpace
-
-export default negationSpace
-export { negationSpace }
+register "negation-space", condition

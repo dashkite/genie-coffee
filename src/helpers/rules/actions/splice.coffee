@@ -1,6 +1,6 @@
-import registry from "./registry"
+import register from "./registry"
 
-splice = ( match, params, context ) ->
+action = ( match, params, context ) ->
   return null unless match?.range?
 
   replacement = null
@@ -21,7 +21,4 @@ splice = ( match, params, context ) ->
     line: match.line
   }
 
-registry.add "splice", splice
-
-export default splice
-export { splice }
+register "splice", action

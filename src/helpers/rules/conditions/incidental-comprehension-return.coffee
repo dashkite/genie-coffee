@@ -1,7 +1,7 @@
-import registry from "./registry"
+import register from "./registry"
 import { walkAST } from "../ast"
 
-incidentalComprehensionReturn = ( context, params ) ->
+condition = ( context, params ) ->
   { ast } = context
   return [] unless ast?
 
@@ -25,7 +25,4 @@ incidentalComprehensionReturn = ( context, params ) ->
 
   matches
 
-registry.add "incidental-comprehension-return", incidentalComprehensionReturn
-
-export default incidentalComprehensionReturn
-export { incidentalComprehensionReturn }
+register "incidental-comprehension-return", condition

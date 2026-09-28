@@ -1,6 +1,6 @@
-import registry from "./registry"
+import register from "./registry"
 
-lineLength = ( context, params ) ->
+condition = ( context, params ) ->
   { input, lines } = context
   sourceLines = lines ? input?.split( "\n" ) ? []
   matches = []
@@ -17,7 +17,4 @@ lineLength = ( context, params ) ->
 
   matches
 
-registry.add "line-length", lineLength
-
-export default lineLength
-export { lineLength }
+register "line-length", condition

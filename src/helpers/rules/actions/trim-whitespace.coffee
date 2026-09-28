@@ -1,6 +1,6 @@
-import registry from "./registry"
+import register from "./registry"
 
-trimWhitespace = ( match, params, context ) ->
+action = ( match, params, context ) ->
   return null unless match?.range?
 
   {
@@ -10,7 +10,4 @@ trimWhitespace = ( match, params, context ) ->
     line: match.line
   }
 
-registry.add "trim-whitespace", trimWhitespace
-
-export default trimWhitespace
-export { trimWhitespace }
+register "trim-whitespace", action

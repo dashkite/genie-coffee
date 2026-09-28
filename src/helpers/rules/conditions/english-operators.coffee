@@ -1,10 +1,10 @@
-import registry from "./registry"
+import register from "./registry"
 import { getRaw, consumeTrailingWhitespace } from "../tokens"
 
 forbiddenOperators = new Set [ "and", "or", "not", "is", "isnt" ]
 operatorTypes = new Set [ "LOGIC", "COMPARE", "UNARY", "UNARY_MATH", "&&", "||" ]
 
-englishOperators = ( context, params ) ->
+condition = ( context, params ) ->
   { input, tokens } = context
   return [] unless tokens? and tokens.length > 0
 
@@ -32,7 +32,4 @@ englishOperators = ( context, params ) ->
 
   matches
 
-registry.add "english-operators", englishOperators
-
-export default englishOperators
-export { englishOperators }
+register "english-operators", condition
