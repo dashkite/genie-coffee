@@ -85,30 +85,66 @@ resolveAndApplyEdits = ( input, allEdits, sourcePath = "input" ) ->
     conflicts
   }
 
-fix = ( context, rulesConfig, activeCodes = null ) ->
-  ctx = prepareContext context
-  issues = evaluate ctx, rulesConfig
+fix = ( context, rulesConfig, activeCodes = null, maxPasses = 5 ) ->
+  sourcePath = context.source?.path ? "input"
+  currentInput = context.input ? ""
+  anyChanged = false
+  allAppliedEdits = []
+  lastConflicts = []
+  pass = 0
 
-  if activeCodes?
-    issues = issues.filter ( issue ) -> activeCodes.has issue.code
+  while pass < maxPasses
+    pass++
+    currentContext = prepareContext {
+      source: context.source
+      input: currentInput
+    }
 
-  allEdits = []
-  for issue in issues
-    continue unless issue.rule?.action?
-    
-    actionEntries = Object.entries issue.rule.action
-    continue if actionEntries.length == 0
-    [ actionName, actionParams ] = actionEntries[ 0 ]
+    issues = evaluate currentContext, rulesConfig
+    if activeCodes?
+      issues = issues.filter ( issue ) -> activeCodes.has issue.code
 
-    actionFn = Actions[ actionName ]
-    unless actionFn?
-      throw new Error "Unknown action behavior '#{ actionName }' in rule '#{ issue.rule.id }'"
+    allEdits = []
+    for issue in issues
+      continue unless issue.rule?.action?
+      
+      actionEntries = Object.entries issue.rule.action
+      continue if actionEntries.length == 0
+      [ actionName, actionParams ] = actionEntries[ 0 ]
 
-    edit = actionFn issue.match, actionParams, ctx
-    if edit?
-      edit.ruleId ?= issue.code
-      allEdits.push edit
+      actionFn = Actions[ actionName ]
+      unless actionFn?
+        throw new Error "Unknown action behavior '#{ actionName }' in rule '#{ issue.rule.id }'"
 
-  resolveAndApplyEdits ctx.input, allEdits, ctx.source?.path ? "input"
+      edit = actionFn issue.match, actionParams, currentContext
+      if edit?
+        edit.ruleId ?= issue.code
+        allEdits.push edit
+
+    break if allEdits.length == 0
+
+    result = resolveAndApplyEdits currentInput, allEdits, sourcePath
+    break unless result.changed
+
+    anyChanged = true
+    currentInput = result.output
+    allAppliedEdits = allAppliedEdits.concat result.appliedEdits
+    lastConflicts = result.conflicts
+
+  # Final pass: re-evaluate lint issues on the converged text so line numbers are 100% accurate
+  finalContext = prepareContext {
+    source: context.source
+    input: currentInput
+  }
+  finalIssues = evaluate finalContext, rulesConfig
+
+  {
+    output: currentInput
+    changed: anyChanged
+    appliedEdits: allAppliedEdits
+    conflicts: lastConflicts
+    issues: finalIssues
+    passes: pass
+  }
 
 export { evaluate, fix, resolveAndApplyEdits, prepareContext }

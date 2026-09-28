@@ -28,6 +28,13 @@ fix = ( context ) ->
     console.log "Fixed #{ source.path }"
     context.input = result.output
 
+    if cachePath? and fs.existsSync cachePath
+      try
+        fs.writeFileSync cachePath, JSON.stringify( issues: result.issues ? [] ), "utf8"
+      catch
+        null
+
+  context.issues = result.issues ? []
   context
 
 export default fix

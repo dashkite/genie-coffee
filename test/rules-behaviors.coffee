@@ -314,4 +314,52 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     finally
       console.warn = originalWarn
 
+  test "fix: multi-pass convergence iteratively applies subsequent edits and refreshes issue coordinates", ->
+    rules = [
+      {
+        id: "english-operators"
+        condition:
+          "english-operators": true
+        action:
+          splice:
+            and: "&&"
+            or: "||"
+            not: "!"
+      }
+      {
+        id: "forbidden-unless"
+        condition:
+          "forbidden-unless": true
+        action:
+          splice: "if !"
+      }
+      {
+        id: "line-length"
+        condition:
+          "line-length":
+            "max-length": 40
+      }
+    ]
+
+    # Input has:
+    # Line 1: 'value unless not active'
+    # Line 2: A long line that exceeds 40 characters
+    longLine = "x = " + "a".repeat( 45 )
+    input = "value unless not active\n#{ longLine }"
+
+    res = fix { input }, rules
+    # In pass 1: 'unless ' -> 'if !'
+    # In pass 2: 'not ' -> '!'
+    # Resulting line 1: 'value if !!active'
+    assert res.changed
+    assert res.output.includes "value if !!active"
+    assert ( res.passes >= 2 )
+
+    # Verify re-evaluated issues on final text:
+    # The fixable issues on line 1 are completely gone, and the unfixable line-length issue on line 2 remains
+    assert.equal res.issues.length, 1
+    assert.equal res.issues[ 0 ].code, "line-length"
+    assert.equal res.issues[ 0 ].line, 2
+
 ]
+
