@@ -8,15 +8,13 @@ import { evaluate, fix, resolveAndApplyEdits, prepareContext } from "../src/help
 
 export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "lint" ] }, [
 
-  test "match-tokens: english-operators matches operators and ignores strings/interpolations/comments", ->
+  test "english-operators matches operators and ignores strings/interpolations/comments", ->
     rule =
       id: "english-operators"
       severity: 2
       message: "Forbidden English operator."
       condition:
-        "match-tokens":
-          types: [ "LOGIC", "COMPARE", "UNARY", "UNARY_MATH", "&&", "||" ]
-          values: [ "and", "or", "not", "is", "isnt" ]
+        "english-operators": true
 
     violations = evaluate { input: "a and b\na or b\nnot a\na is b\na isnt b" }, [ rule ]
     assert.equal violations.length, 5
@@ -35,15 +33,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-tokens: forbidden-unless matches unless and ignores strings/comments", ->
+  test "forbidden-unless matches unless and ignores strings/comments", ->
     rule =
       id: "forbidden-unless"
       severity: 2
       message: "Forbidden English keyword 'unless'."
       condition:
-        "match-tokens":
-          types: [ "IF", "POST_IF" ]
-          values: [ "unless" ]
+        "forbidden-unless": true
 
     violations = evaluate { input: "unless active\n  run()\nvalue unless ready" }, [ rule ]
     assert.equal violations.length, 2
@@ -59,16 +55,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-tokens: negation-space matches spaces after ! and ignores !( ... ) and !=", ->
+  test "negation-space matches spaces after ! and ignores !( ... ) and !=", ->
     rule =
       id: "negation-space"
       severity: 2
       message: "Space after negation operator."
       condition:
-        "match-tokens":
-          types: [ "UNARY", "UNARY_MATH" ]
-          value: "!"
-          spaced: true
+        "negation-space": true
 
     violations = evaluate { input: "run() if ! ready\nvalue = ! @active\ndone = ! $ready" }, [ rule ]
     assert.equal violations.length, 3
@@ -84,14 +77,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-tokens: single-quotes matches single quotes and ignores double quotes with apostrophes", ->
+  test "single-quotes matches single quotes and ignores double quotes with apostrophes", ->
     rule =
       id: "single-quotes"
       severity: 2
       message: "Single quotes used."
       condition:
-        "match-tokens":
-          quote: "'"
+        "single-quotes": true
 
     violations = evaluate { input: "name = 'dashkite'" }, [ rule ]
     assert.equal violations.length, 1
@@ -104,14 +96,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-tokens: c-style-execution matches parenthesized calls with arguments", ->
+  test "c-style-execution matches parenthesized calls with arguments", ->
     rule =
       id: "c-style-execution"
       severity: 2
       message: "C-style function execution."
       condition:
-        "match-tokens":
-          "c-style": true
+        "c-style-execution": true
 
     violations = evaluate { input: "fn( arg )\ncalculate( 1, 2 )\nobj.method( x )" }, [ rule ]
     assert.equal violations.length, 3
@@ -128,14 +119,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-tokens: postfix-return matches postfix return statements", ->
+  test "postfix-return matches postfix return statements", ->
     rule =
       id: "postfix-return"
       severity: 2
       message: "Postfix conditional with return."
       condition:
-        "match-tokens":
-          sequence: [ "RETURN", "POST_IF" ]
+        "postfix-return": true
 
     violations = evaluate { input: "return x if condition\nreturn null unless match?" }, [ rule ]
     assert.equal violations.length, 2
@@ -150,14 +140,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-ast: multiline-anonymous-combinator flags multiline callbacks and allows 1-liners", ->
+  test "multiline-combinator flags multiline callbacks and allows 1-liners", ->
     rule =
       id: "multiline-anonymous-combinator"
       severity: 2
       message: "Multiline anonymous function passed to combinator."
       condition:
-        "match-ast":
-          "multiline-combinator": true
+        "multiline-combinator": true
 
     violations = evaluate {
       input: """
@@ -179,14 +168,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-ast: redundant-return-await flags explicit and implicit terminal await", ->
+  test "redundant-return-await flags explicit and implicit terminal await", ->
     rule =
       id: "redundant-return-await"
       severity: 1
       message: "Redundant await on return."
       condition:
-        "match-ast":
-          "redundant-return-await": true
+        "redundant-return-await": true
 
     violations = evaluate {
       input: """
@@ -207,14 +195,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-ast: incidental-comprehension-return flags trailing loop missing return", ->
+  test "incidental-comprehension-return flags trailing loop missing return", ->
     rule =
       id: "incidental-comprehension-return"
       severity: 2
       message: "Trailing for loop missing return."
       condition:
-        "match-ast":
-          "terminal-comprehension-missing-return": true
+        "incidental-comprehension-return": true
 
     violations = evaluate {
       input: """
@@ -235,13 +222,13 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
     }, [ rule ]
     assert.equal clean.length, 0
 
-  test "match-lines: line-length flags lines exceeding limit", ->
+  test "line-length flags lines exceeding limit", ->
     rule =
       id: "line-length"
       severity: 1
       message: "Line exceeds 100 characters."
       condition:
-        "match-lines":
+        "line-length":
           "max-length": 100
 
     violations = evaluate { input: "x = " + "a".repeat( 100 ) }, [ rule ]
@@ -255,9 +242,7 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
       {
         id: "english-operators"
         condition:
-          "match-tokens":
-            types: [ "LOGIC", "COMPARE", "UNARY", "UNARY_MATH", "&&", "||" ]
-            values: [ "and", "or", "not", "is", "isnt" ]
+          "english-operators": true
         action:
           splice:
             and: "&&"
@@ -269,20 +254,14 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "l
       {
         id: "forbidden-unless"
         condition:
-          "match-tokens":
-            types: [ "IF", "POST_IF" ]
-            values: [ "unless" ]
-            "consume-trailing-whitespace": true
+          "forbidden-unless": true
         action:
           splice: "if !"
       }
       {
         id: "negation-space"
         condition:
-          "match-tokens":
-            types: [ "UNARY", "UNARY_MATH" ]
-            value: "!"
-            spaced: true
+          "negation-space": true
         action:
           splice: ""
       }

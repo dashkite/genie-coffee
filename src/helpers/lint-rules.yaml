@@ -2,17 +2,13 @@
   message: "Single quotes used. Use double quotes exclusively."
   severity: 2
   condition:
-    match-tokens:
-      quote: "'"
+    single-quotes: true
 
 - id: english-operators
   message: "Forbidden English operator. Use symbolic equivalent (&&, ||, !, ==, !=)."
   severity: 2
   condition:
-    match-tokens:
-      types: [ LOGIC, COMPARE, UNARY, UNARY_MATH, "&&", "||" ]
-      values: [ and, or, not, is, isnt ]
-      consume-trailing-whitespace-for: [ not ]
+    english-operators: true
   action:
     splice:
       and: "&&"
@@ -25,31 +21,26 @@
   message: "Postfix conditional with return. Use structural if/else."
   severity: 2
   condition:
-    match-tokens:
-      sequence: [ RETURN, POST_IF ]
+    postfix-return: true
 
 - id: c-style-execution
   message: "C-style function execution. Omit parentheses for simple arguments ('foo bar, baz'), or wrap complex sub-expressions only ('foo ( bar baz )')."
   severity: 2
   condition:
-    match-tokens:
-      c-style: true
+    c-style-execution: true
 
 - id: line-length
   message: "Line exceeds 100 characters."
   severity: 1
   condition:
-    match-lines:
+    line-length:
       max-length: 100
 
 - id: forbidden-unless
   message: "Forbidden English keyword 'unless'. Use symbolic 'if !'."
   severity: 2
   condition:
-    match-tokens:
-      types: [ IF, POST_IF ]
-      values: [ unless ]
-      consume-trailing-whitespace: true
+    forbidden-unless: true
   action:
     splice: "if !"
 
@@ -57,10 +48,7 @@
   message: "Space after negation operator '!'. Use '!$1' without space."
   severity: 2
   condition:
-    match-tokens:
-      types: [ UNARY, UNARY_MATH ]
-      value: "!"
-      spaced: true
+    negation-space: true
   action:
     splice: ""
 
@@ -68,19 +56,16 @@
   message: "Multiline anonymous function passed to combinator. Extract to a named helper function or compress to a concise 1-liner."
   severity: 2
   condition:
-    match-ast:
-      multiline-combinator: true
+    multiline-combinator: true
 
 - id: redundant-return-await
   message: "Redundant 'await' on return. Omit 'await' on the return expression."
   severity: 1
   condition:
-    match-ast:
-      redundant-return-await: true
+    redundant-return-await: true
 
 - id: incidental-comprehension-return
   message: "Function terminates with a 'for' loop without an explicit 'return'. Add a trailing 'return' unless returning an Array is an explicit interface contract."
   severity: 2
   condition:
-    match-ast:
-      terminal-comprehension-missing-return: true
+    incidental-comprehension-return: true

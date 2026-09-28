@@ -1,3 +1,5 @@
+import registry from "./registry"
+
 splice = ( match, params, context ) ->
   return null unless match?.range?
 
@@ -18,6 +20,8 @@ splice = ( match, params, context ) ->
     ruleId: match.ruleId
     line: match.line
   }
+
+registry.add "splice", splice
 
 export default splice
 export { splice }

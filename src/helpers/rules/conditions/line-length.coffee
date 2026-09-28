@@ -1,9 +1,11 @@
-matchLines = ( context, params ) ->
+import registry from "./registry"
+
+lineLength = ( context, params ) ->
   { input, lines } = context
   sourceLines = lines ? input?.split( "\n" ) ? []
   matches = []
 
-  maxLength = params?[ "max-length" ] ? 100
+  maxLength = if typeof params == "number" then params else ( params?[ "max-length" ] ? 100 )
 
   for line, index in sourceLines
     if line.length > maxLength
@@ -15,5 +17,7 @@ matchLines = ( context, params ) ->
 
   matches
 
-export default matchLines
-export { matchLines }
+registry.add "line-length", lineLength
+
+export default lineLength
+export { lineLength }

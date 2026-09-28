@@ -1,11 +1,15 @@
-import matchTokens from "./match-tokens"
-import matchAST from "./match-ast"
-import matchLines from "./match-lines"
+import "./english-operators"
+import "./incidental-comprehension-return"
+import "./line-length"
+import "./multiline-combinator"
+import "./redundant-return-await"
+import "./single-quotes"
+import "./c-style-execution"
+import "./postfix-return"
+import "./negation-space"
+import "./forbidden-unless"
 
-Conditions =
-  "match-tokens": matchTokens
-  "match-ast": matchAST
-  "match-lines": matchLines
+import { dictionary } from "./registry"
 
-export default Conditions
-export { Conditions, matchTokens, matchAST, matchLines }
+export default dictionary
+export { dictionary, dictionary as Conditions }

@@ -1,9 +1,7 @@
-import splice from "./splice"
-import trimWhitespace from "./trim-whitespace"
+import "./splice"
+import "./trim-whitespace"
 
-Actions =
-  "splice": splice
-  "trim-whitespace": trimWhitespace
+import { dictionary } from "./registry"
 
-export default Actions
-export { Actions, splice, trimWhitespace }
+export default dictionary
+export { dictionary, dictionary as Actions }
