@@ -16,7 +16,7 @@ lintRulesFile = path.join __dirname, "lint-rules.yaml"
 lintRulesConfig = yaml.load fs.readFileSync lintRulesFile, "utf8"
 fixableLintCodes = new Set(
   lintRulesConfig
-    .filter ( rule ) -> rule.fix?
+    .filter ( rule ) -> ( rule.action? or rule.fix? )
     .map ( rule ) -> rule.id
 )
 

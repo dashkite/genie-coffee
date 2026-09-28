@@ -5,6 +5,7 @@ import print from "@dashkite/amen-console"
 import initializer from "../src/"
 import lintRulesTests from "./lint-rules"
 import lintFixesTests from "./lint-fixes"
+import rulesBehaviorsTests from "./rules-behaviors"
 import auditRulesTests from "./audit-rules"
 import auditFixesTests from "./audit-fixes"
 
@@ -23,6 +24,7 @@ do ->
 
     lintRulesTests
     lintFixesTests
+    rulesBehaviorsTests
     auditRulesTests
     auditFixesTests
 

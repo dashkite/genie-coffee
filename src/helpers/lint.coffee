@@ -4,6 +4,7 @@ import { SourceMap } from "node:module"
 import yaml from "js-yaml"
 import fs from "node:fs"
 import path from "node:path"
+import { evaluate } from "./rules"
 
 linter = new ESLint
   baseConfig:
@@ -132,108 +133,27 @@ format = ({ line, column, message, severity, code }, excerpt, file) ->
 rulesFile = path.join __dirname, "lint-rules.yaml"
 rulesConfig = yaml.load fs.readFileSync rulesFile, "utf8"
 
-stripStringsAndComments = ( line ) ->
-  line
-    .split('#')[0]
-    .replace(/"[^"]*"/g, '""')
-    .replace(/'[^']*'/g, "''")
-
 checkBlockRules = ( lines ) ->
-  messages = []
-  return messages unless lines?
-
-  funcStack = []
-
-  flushFunc = ( fn ) ->
-    codeLines = []
-    for l in fn.funcLines
-      s = stripStringsAndComments l.text
-      trimmed = s.trim()
-      if trimmed.length > 0
-        codeLines.push
-          text: trimmed
-          raw: l.text
-          line: l.line
-          indent: l.text.search /\S/
-
-    return if codeLines.length == 0
-
-    bodyIndent = codeLines[0].indent
-    topLevelStatements = codeLines.filter ( l ) -> l.indent == bodyIndent
-    return if topLevelStatements.length == 0
-
-    lastTopStatement = topLevelStatements[ topLevelStatements.length - 1 ]
-    lastCodeLine = codeLines[ codeLines.length - 1 ]
-
-    # 1. Incidental Comprehension Return
-    isLoop = (lastTopStatement.text.startsWith("for ") || /\bfor\b/.test(lastTopStatement.text)) && lastTopStatement.text != "return"
-    if isLoop
-      messages.push
-        line: lastTopStatement.line
-        column: 1
-        message: "Function terminates with a 'for' loop without an explicit 'return'. Add a trailing 'return' unless returning an Array is an explicit interface contract."
-        severity: 2
-        code: "incidental-comprehension-return"
-
-    # 2. Redundant await on implicit return
-    if /^\s*await\b/.test(lastCodeLine.text) || /^\s*return\s+await\b/.test(lastCodeLine.text)
-      messages.push
-        line: lastCodeLine.line
-        column: 1
-        message: "Redundant 'await' on implicit return. Omit 'await' on the final expression of async functions."
-        severity: 1
-        code: "redundant-return-await"
-
-  for line, idx in lines
-    lineNum = idx + 1
-    trimmed = line.trim()
-    stripped = stripStringsAndComments line
-    indent = line.search /\S/
-
-    if trimmed.length > 0 && !trimmed.startsWith "#"
-      while funcStack.length > 0 && indent <= funcStack[ funcStack.length - 1 ].funcIndent
-        flushFunc funcStack.pop()
-
-    isFuncStart = /(?:->|=>)\s*$/.test stripped
-
-    if isFuncStart
-      funcStack.push
-        funcStartLine: lineNum
-        funcIndent: indent
-        funcLines: []
-    else if funcStack.length > 0
-      funcStack[ funcStack.length - 1 ].funcLines.push { text: line, line: lineNum }
-
-  while funcStack.length > 0
-    flushFunc funcStack.pop()
-
-  messages
+  input = if Array.isArray lines then lines.join "\n" else lines ? ""
+  issues = evaluate { input }, rulesConfig.filter ( r ) ->
+    r.id in [ "redundant-return-await", "incidental-comprehension-return" ]
+  issues.map ( issue ) ->
+    line: issue.line
+    column: issue.column
+    message: issue.message
+    severity: issue.severity
+    code: issue.code
 
 checkCustomRules = ( lines ) ->
-  messages = []
-  for line, i in lines
-    lineNum = i + 1
-    codeOnly = line.split('#')[0]
-    stripped = codeOnly.replace(/"[^"]*"/g, '""').replace(/'[^']*'/g, "''")
-
-    for rule in rulesConfig
-      target = if rule.strip then stripped else (if rule.strip == false then line else codeOnly)
-      regex = new RegExp rule.pattern
-      
-      if regex.test target
-        if rule.negative_lookahead?
-          negativeRegex = new RegExp rule.negative_lookahead
-          if negativeRegex.test target
-            continue
-            
-        messages.push
-          line: lineNum
-          column: 1
-          message: rule.message
-          severity: rule.severity
-          code: rule.id
-
-  messages
+  input = if Array.isArray lines then lines.join "\n" else lines ? ""
+  issues = evaluate { input }, rulesConfig.filter ( r ) ->
+    r.id != "incidental-comprehension-return"
+  issues.map ( issue ) ->
+    line: issue.line
+    column: issue.column
+    message: issue.message
+    severity: issue.severity
+    code: issue.code
 
 lint = do ({ warn, error } = {}) ->
   warn = 1
@@ -280,26 +200,16 @@ lint = do ({ warn, error } = {}) ->
         text = if header then "#{header}\n#{formatted}" else formatted
         emitIssue text, error == transposed.severity, transposed.code, transposed.line, transposed.message
 
-    # 2. Process Custom CoffeeScript Static Rules
-    if lines?
-      customMessages = checkCustomRules lines
-      for message, index in customMessages
+    # 2. Process Custom CoffeeScript Rules via Behavior Registry
+    if input?
+      customIssues = evaluate context, rulesConfig
+      for issue in customIssues
         header = getHeader()
-        excerpt = lines?[ message.line - 1 ]?.trim()
-        formatted = format message, excerpt, source.path
+        excerpt = lines?[ issue.line - 1 ]?.trim()
+        formatted = format issue, excerpt, source.path
         
         text = if header then "#{header}\n#{formatted}" else formatted
-        emitIssue text, error == message.severity, message.code, message.line, message.message
-
-      # 3. Process Custom CoffeeScript Block Rules
-      blockMessages = checkBlockRules lines
-      for message, index in blockMessages
-        header = getHeader()
-        excerpt = lines?[ message.line - 1 ]?.trim()
-        formatted = format message, excerpt, source.path
-        
-        text = if header then "#{header}\n#{formatted}" else formatted
-        emitIssue text, error == message.severity, message.code, message.line, message.message
+        emitIssue text, error == issue.severity, issue.code, issue.line, issue.message
 
     context
 

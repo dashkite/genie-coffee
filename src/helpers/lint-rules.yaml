@@ -1,72 +1,86 @@
 - id: single-quotes
-  pattern: >-
-    '[^']*'
-  negative_lookahead: >-
-    "[^"]*'[^']*'[^"]*"
   message: "Single quotes used. Use double quotes exclusively."
   severity: 2
-  strip: false
+  condition:
+    match-tokens:
+      quote: "'"
 
 - id: english-operators
-  pattern: >-
-    \b(and|or|not|is|isnt)\b
   message: "Forbidden English operator. Use symbolic equivalent (&&, ||, !, ==, !=)."
   severity: 2
-  strip: true
-  fix:
-    and: "&&"
-    or: "||"
-    not: "!"
-    is: "=="
-    isnt: "!="
+  condition:
+    match-tokens:
+      types: [ LOGIC, COMPARE, UNARY, UNARY_MATH, "&&", "||" ]
+      values: [ and, or, not, is, isnt ]
+      consume-trailing-whitespace-for: [ not ]
+  action:
+    splice:
+      and: "&&"
+      or: "||"
+      not: "!"
+      is: "=="
+      isnt: "!="
 
 - id: postfix-return
-  pattern: >-
-    \breturn\b.*\b(if|unless)\b
   message: "Postfix conditional with return. Use structural if/else."
   severity: 2
-  strip: true
+  condition:
+    match-tokens:
+      sequence: [ RETURN, POST_IF ]
 
 - id: c-style-execution
-  pattern: >-
-    ([a-zA-Z0-9_]+)\((?!\))
   message: "C-style function execution. Omit parentheses for simple arguments ('foo bar, baz'), or wrap complex sub-expressions only ('foo ( bar baz )')."
   severity: 2
-  strip: true
+  condition:
+    match-tokens:
+      c-style: true
 
 - id: line-length
-  pattern: >-
-    ^.{101,}$
   message: "Line exceeds 100 characters."
   severity: 1
-  strip: false
+  condition:
+    match-lines:
+      max-length: 100
 
 - id: forbidden-unless
-  pattern: >-
-    \bunless(?:\s+|$)
   message: "Forbidden English keyword 'unless'. Use symbolic 'if !'."
   severity: 2
-  strip: true
-  fix: "if !"
+  condition:
+    match-tokens:
+      types: [ IF, POST_IF ]
+      values: [ unless ]
+      consume-trailing-whitespace: true
+  action:
+    splice: "if !"
 
 - id: negation-space
-  pattern: >-
-    !\s+([a-zA-Z0-9_@$])
   message: "Space after negation operator '!'. Use '!$1' without space."
   severity: 2
-  strip: true
-  fix: "!$1"
+  condition:
+    match-tokens:
+      types: [ UNARY, UNARY_MATH ]
+      value: "!"
+      spaced: true
+  action:
+    splice: ""
 
 - id: multiline-anonymous-combinator
-  pattern: >-
-    \.\s*(?:map|filter|reduce|forEach|find)(?!\s*[:=])\b.*(?:->|=>)\s*$
   message: "Multiline anonymous function passed to combinator. Extract to a named helper function or compress to a concise 1-liner."
   severity: 2
-  strip: true
+  condition:
+    match-ast:
+      multiline-combinator: true
 
 - id: redundant-return-await
-  pattern: >-
-    \breturn\s+await\b
   message: "Redundant 'await' on return. Omit 'await' on the return expression."
   severity: 1
-  strip: true
+  condition:
+    match-ast:
+      redundant-return-await: true
+
+- id: incidental-comprehension-return
+  message: "Function terminates with a 'for' loop without an explicit 'return'. Add a trailing 'return' unless returning an Array is an explicit interface contract."
+  severity: 2
+  condition:
+    match-ast:
+      terminal-comprehension-missing-return: true
