@@ -2,7 +2,7 @@ import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
 import { checkSemanticRules } from "../src/helpers/audit"
 
-export default test "Audit Rules Verification", { targets: [ "audit" ] }, [
+export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
 
   test "Superfluous Defensive Checks", { wait: 120000 }, ->
     code = """

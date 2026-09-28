@@ -13,13 +13,14 @@ do ->
 
   activeTargets =
     if process.env.targets?
-      process.env.targets.split /\s+/
+      ( process.env.targets.split /\s+/ ).map ( t ) ->
+        if t.startsWith "#" then t else "##{ t }"
     else
-      [ "standard" ]
+      [ "#standard" ]
 
   suite = test "Genie Coffee", { active: activeTargets }, [
 
-    test "import", { targets: [ "standard", "lint" ] }, ->
+    test "import", { targets: [ "#standard", "#lint" ] }, ->
       assert.equal typeof initializer, "function"
 
     lintRulesTests

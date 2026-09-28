@@ -7,7 +7,7 @@ import os from "node:os"
 import { auditFix, auditFixSource } from "../src/helpers/audit-fix"
 import { checkSemanticRules } from "../src/helpers/audit"
 
-export default test "Audit Fixes Automation", { targets: [ "audit" ] }, [
+export default test "Audit Fixes Automation", { targets: [ "#audit" ] }, [
 
   test "removes superfluous defensive checks and leaves clean code",
     { wait: 180000 }, ->

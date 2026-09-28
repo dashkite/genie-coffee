@@ -6,7 +6,7 @@ import Conditions from "../src/helpers/rules/conditions"
 import Actions from "../src/helpers/rules/actions"
 import { evaluate, fix, resolveAndApplyEdits, prepareContext } from "../src/helpers/rules/runner"
 
-export default test "Rule Behaviors & Safe Splicer", { targets: [ "standard", "lint" ] }, [
+export default test "Rule Behaviors & Safe Splicer", { targets: [ "#standard", "#lint" ] }, [
 
   test "english-operators matches operators and ignores strings/interpolations/comments", ->
     rule =

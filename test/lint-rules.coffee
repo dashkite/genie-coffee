@@ -3,7 +3,7 @@ import { test } from "@dashkite/amen"
 
 import { checkCustomRules, checkBlockRules } from "../src/helpers/lint"
 
-export default test "Lint Rules Detection", { targets: [ "standard", "lint" ] }, [
+export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] }, [
 
   test "single-quotes triggers on single quotes and passes double quotes", ->
     violations = checkCustomRules [ "name = 'dashkite'" ]
