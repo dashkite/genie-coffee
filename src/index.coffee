@@ -8,6 +8,7 @@ import audit from "./helpers/audit"
 import auditFix from "./helpers/audit-fix"
 import report from "./helpers/report"
 import Options from "./helpers/options"
+import installAgent from "./helpers/install-agent"
 
 import cached from "./helpers/cached"
 
@@ -76,6 +77,11 @@ export default ( Genie ) ->
   ]
 
   Genie.on "audit:fix", "coffee:audit:fix"
+  
+  Genie.define "coffee:audit:agent:install", ->
+    installAgent()
+
+  Genie.on "audit:agent:install", "coffee:audit:agent:install"
 
   Genie.define "coffee:test", "build", ->
     if await exists "build/node/test/index.js"

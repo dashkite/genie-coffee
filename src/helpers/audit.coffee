@@ -8,27 +8,20 @@ import { formatPretty as formatIssue } from "./report"
 rulesFile = path.join __dirname, "audit-rules.yaml"
 rulesConfig = yaml.load fs.readFileSync rulesFile, "utf8"
 
-checkSemanticRules = ( input, filePath = "source.coffee" ) ->
-  return [] unless input?
-
-  lines = input.split "\n"
-  numberedLines = lines.map (line, i) -> "#{i + 1}: #{line}"
-  numberedCode = numberedLines.join "\n"
-
-  rulesText = rulesConfig.map((r) -> "- #{r.title}: #{r.description}").join "\n"
-
-  prompt = """
+buildAuditPrompt = ( numberedCode, filePath, rule ) ->
+  ruleCode = rule.codes?[ 0 ] ? rule.id ? rule.title
+  """
     You are an expert CoffeeScript code auditor reviewing semantic rules.
     Review the following code:
-    #{numberedCode}
+    #{ numberedCode }
 
-    Check the code for violations of the following semantic rules:
-    #{rulesText}
+    Check the code strictly for violations of the following semantic rule:
+    - #{ rule.title }: #{ rule.description?.trim() }
 
     Do NOT use any tools. Perform only static analysis of the code provided above.
 
     If you find any violations, you MUST output them strictly in the following XML format:
-    <issue task="audit" file="#{filePath}" line="[LINE_NUMBER]" severity="warn">
+    <issue task="audit" file="#{ filePath }" line="[LINE_NUMBER]" code="#{ ruleCode }" severity="warn">
       <message>[DESCRIPTION OF ISSUE]</message>
     </issue>
 
@@ -36,55 +29,100 @@ checkSemanticRules = ( input, filePath = "source.coffee" ) ->
     If there are no violations, output exactly: <!-- OK -->
   """
 
+parseAuditOutput = ( output, ruleCode ) ->
+  if ( ! output ) || ( output == "<!-- OK -->" )
+    return []
+
+  issues = []
+  regex = /<issue[^>]*line="([^"]+)"[^>]*>[\s\S]*?<message>([\s\S]*?)<\/message>/g
+  while ( match = regex.exec output ) != null
+    issues.push
+      line: parseInt match[ 1 ]
+      code: ruleCode
+      message: match[ 2 ].trim()
+  issues
+
+checkSemanticRule = ( input, filePath = "source.coffee", rule ) ->
+  if ! input?
+    return []
+
+  lines = input.split "\n"
+  numberedLines = lines.map ( line, i ) -> "#{ i + 1 }: #{ line }"
+  numberedCode = numberedLines.join "\n"
+  ruleCode = rule.codes?[ 0 ] ? rule.id ? rule.title
+  prompt = buildAuditPrompt numberedCode, filePath, rule
+
   { stdout } = await execa "agy",
     [ "--print", prompt ],
     env:
       "GENIE_COFFEE_AUDIT": "true"
 
-  output = stdout?.trim() ? ""
-  return [] if output == "<!-- OK -->"
+  parseAuditOutput ( stdout?.trim() ? "" ), ruleCode
 
-  issues = []
-  regex = /<issue[^>]*line="([^"]+)"[^>]*>[\s\S]*?<message>([\s\S]*?)<\/message>/g
-  while (match = regex.exec output) != null
-    issues.push
-      line: parseInt match[ 1 ]
-      message: match[ 2 ].trim()
+findRuleByDescriptor = ( selectedRule ) ->
+  if typeof selectedRule == "string"
+    rulesConfig.find ( r ) ->
+      ( r.id == selectedRule ) || ( r.title == selectedRule ) || ( r.codes?.includes selectedRule )
+  else
+    selectedRule
 
-  issues
+checkSemanticRules = ( input, filePath = "source.coffee", selectedRule = null ) ->
+  if ! input?
+    return []
+
+  if selectedRule?
+    targetRule = findRuleByDescriptor selectedRule
+    if targetRule?
+      return await checkSemanticRule input, filePath, targetRule
+    return []
+
+  allIssues = []
+  for rule in rulesConfig
+    ruleIssues = await checkSemanticRule input, filePath, rule
+    allIssues.push ruleIssues...
+  allIssues
+
+recordAuditIssue = ( context, issue, lines, sourcePath ) ->
+  excerpt = lines[ issue.line - 1 ]?.trim()
+  context.issues.push
+    task: "audit"
+    file: sourcePath
+    line: issue.line
+    column: 1
+    code: issue.code
+    message: issue.message
+    severity: 1
+    isError: false
+    excerpt: excerpt
 
 audit = ( context ) ->
   if process.env.GENIE_COFFEE_AUDIT?
     console.warn "Genie Coffee: Audit invoked recursively"
     return context
   { source, input } = context
-  return context unless input?
+  if ! input?
+    return context
 
   context.issues ?= []
   context.cacheable ?= []
   context.cacheable.push "issues"
+  lines = input.split "\n"
 
-  try
-    issues = await checkSemanticRules input, source.path
-    lines = input.split "\n"
-
-    for issue in issues
-      excerpt = lines[ issue.line - 1 ]?.trim()
-      context.issues.push
-        task: "audit"
-        file: source.path
-        line: issue.line
-        column: 1
-        code: "semantic-audit"
-        message: issue.message
-        severity: 1
-        isError: false
-        excerpt: excerpt
-
-  catch error
-    console.error chalk.red "Audit failed for #{ source.path }: #{ error.message }"
+  for rule in rulesConfig
+    try
+      issues = await checkSemanticRule input, source.path, rule
+      for issue in issues
+        recordAuditIssue context, issue, lines, source.path
+    catch error
+      console.error chalk.red "Audit failed for #{ source.path } [#{ rule.title }]: #{ error.message }"
 
   context
 
 export default audit
-export { audit, checkSemanticRules, formatIssue }
+export {
+  audit
+  checkSemanticRule
+  checkSemanticRules
+  formatIssue
+  rulesConfig
+}

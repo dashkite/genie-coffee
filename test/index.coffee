@@ -9,6 +9,8 @@ import rulesBehaviorsTests from "./rules-behaviors"
 import auditRulesTests from "./audit-rules"
 import auditFixesTests from "./audit-fixes"
 import reportAndCacheTests from "./report-and-cache"
+import rmRepoFileTests from "./rm-repo-file"
+import installAgentTests from "./install-agent"
 
 do ->
 
@@ -30,6 +32,8 @@ do ->
     reportAndCacheTests
     auditRulesTests
     auditFixesTests
+    rmRepoFileTests
+    installAgentTests
 
   ]
 

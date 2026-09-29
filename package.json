@@ -14,10 +14,14 @@
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Daniel Yoder",
   "files": [
+    "bin",
     "build/src",
     "build/browser/src",
     "build/node/src"
   ],
+  "bin": {
+    "rm-repo-file": "bin/rm-repo-file.js"
+  },
   "exports": {
     ".": "./build/src/index.js",
     "./*": "./build/src/*.js"

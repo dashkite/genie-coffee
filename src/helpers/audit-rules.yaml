@@ -1,10 +1,12 @@
-- title: "Superfluous Defensive Checks"
+- id: "superfluous-defensive-checks"
+  title: "Superfluous Defensive Checks"
   description: >
     Identify any defensive checks (like `return null if ! obj?` or `if !invoice then return 0`) 
     that mask logic errors or unexpected nil values instead of failing fast. Defensive programming 
     should only be used when a missing value is a valid, expected domain state.
 
-- title: "Complex Anonymous Combinator Callbacks"
+- id: "multiline-anonymous-combinator"
+  title: "Complex Anonymous Combinator Callbacks"
   codes: [ "multiline-anonymous-combinator" ]
   description: >
     Identify anonymous functions in combinators (.map, .filter, .reduce, .forEach, .find) or pipeline steps
@@ -12,31 +14,36 @@
     callbacks placed at the end of expressions (e.g. `.map ( item ) -> item.id`), but recommend extracting
     multi-line or non-trivial callbacks into descriptive named helper functions.
 
-- title: "Function Length and Single Responsibility"
+- id: "function-length"
+  title: "Function Length and Single Responsibility"
   codes: [ "max-params" ]
   description: >
     Flag functions exceeding 10 lines of code or handling multiple levels of abstraction. Functions should
     remain small (ideally 5–10 lines) and focused on a single responsibility. Recommend decomposing large
     functions into named helper functions or pipeline steps.
 
-- title: "No Arbitrary Abbreviations"
+- id: "no-arbitrary-abbreviations"
+  title: "No Arbitrary Abbreviations"
   description: >
     Identify arbitrary variable or parameter abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
     and concatenated compound descriptors. Recommend fully spelled-out nouns scoped by namespace context.
 
-- title: "Error Handling and Exception Swallowing"
+- id: "error-handling"
+  title: "Error Handling and Exception Swallowing"
   description: >
     Flag code throwing primitive strings instead of Error instances, or try/catch blocks that silently swallow
     exceptions or return fallback defaults (`null`, `false`, `{}`) instead of propagating, logging, or surfacing
     the failure.
 
-- title: "Contract-Based Boundary Enforcement"
+- id: "contract-boundary-enforcement"
+  title: "Contract-Based Boundary Enforcement"
   description: >
     Ensure preconditions are strictly enforced at public external boundaries (CLI arguments, HTTP endpoints, file I/O)
     while internal pure functions and combinators assume and trust that upstream contracts are satisfied, avoiding
     redundant internal defensive checks.
 
-- title: "Interface Contract Return Violations and Incidental Comprehensions"
+- id: "interface-contract-returns"
+  title: "Interface Contract Return Violations and Incidental Comprehensions"
   codes: [ "incidental-comprehension-return" ]
   description: >
     Verify function return behavior adheres to interface contracts. Flag functions designed for void operations,
@@ -45,7 +52,8 @@
     ending with a `for` loop or comprehension without an explicit trailing `return` unless the contract explicitly
     mandates returning an Array.
 
-- title: "Structural Conditionals for Returns"
+- id: "postfix-return"
+  title: "Structural Conditionals for Returns"
   codes: [ "postfix-return" ]
   description: >
     Identify postfix conditionals on return statements (`return x if condition` or `return null unless match?`).
@@ -54,7 +62,8 @@
         return x
     Never use postfix conditionals on return statements.
 
-- title: "Function Invocation and Parentheses"
+- id: "c-style-execution"
+  title: "Function Invocation and Parentheses"
   codes: [ "c-style-execution" ]
   description: >
     Identify C-style parenthesized function calls with arguments (e.g. `fn( arg )`, `calculate( 1, 2 )`, `obj.method( x )`).
@@ -62,7 +71,8 @@
     and use parentheses only to wrap complex sub-expressions passed as arguments (e.g. `foo ( bar baz ), true`).
     Never wrap simple argument lists in parentheses.
 
-- title: "Line Length and Code Layout"
+- id: "line-length"
+  title: "Line Length and Code Layout"
   codes: [ "line-length" ]
   description: >
     Identify lines exceeding 100 characters. Refactor long lines by decomposing complex expressions,

@@ -6,7 +6,8 @@ import path from "node:path"
 import { report, formatPretty, formatXml, isPretty, escapeXml } from "../src/helpers/report"
 import cached from "../src/helpers/cached"
 import lint from "../src/helpers/lint"
-import { buildIssuesXml, auditGuidelineByCode } from "../src/helpers/audit-fix"
+import { buildIssuesXml, auditGuidelineByCode, groupIssuesByRule, findRuleForIssue } from "../src/helpers/audit-fix"
+import { rulesConfig } from "../src/helpers/audit"
 
 export default test "Report and Cache Dynamic Formatting", { targets: [ "#standard", "#lint" ] }, [
 
@@ -271,5 +272,36 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
 
     unknownBlock = xml.split( "<issue" ).find ( s ) -> s.includes "unknown-code"
     assert.equal ( unknownBlock.includes "<guideline>" ), false
+
+  test "all audit rules in audit-rules.yaml define id, title, and description", ->
+    assert ( rulesConfig.length > 0 )
+    for rule in rulesConfig
+      assert ( typeof rule.id == "string" ) && ( rule.id.length > 0 )
+      assert ( typeof rule.title == "string" ) && ( rule.title.length > 0 )
+      assert ( typeof rule.description == "string" ) && ( rule.description.length > 0 )
+
+  test "groupIssuesByRule groups issues by matching rule type", ->
+    sampleIssues = [
+      { code: "max-params", line: 10, message: "Too many params" }
+      { code: "multiline-anonymous-combinator", line: 20, message: "Multiline combinator" }
+      { code: "max-params", line: 30, message: "Another param issue" }
+      { code: "custom-unmapped", line: 40, message: "Unmapped issue" }
+    ]
+
+    groups = groupIssuesByRule sampleIssues
+    assert.equal groups.length, 3
+
+    functionLengthGroup = groups.find ( g ) -> g.ruleKey == "function-length"
+    assert functionLengthGroup?
+    assert.equal functionLengthGroup.issues.length, 2
+    assert.equal functionLengthGroup.rule.title, "Function Length and Single Responsibility"
+
+    combinatorGroup = groups.find ( g ) -> g.ruleKey == "multiline-anonymous-combinator"
+    assert combinatorGroup?
+    assert.equal combinatorGroup.issues.length, 1
+
+    unmappedGroup = groups.find ( g ) -> g.ruleKey == "custom-unmapped"
+    assert unmappedGroup?
+    assert.equal unmappedGroup.issues.length, 1
 
 ]
