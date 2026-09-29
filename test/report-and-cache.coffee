@@ -6,6 +6,7 @@ import path from "node:path"
 import { report, formatPretty, formatXml, isPretty, escapeXml } from "../src/helpers/report"
 import cached from "../src/helpers/cached"
 import lint from "../src/helpers/lint"
+import { buildIssuesXml, auditGuidelineByCode } from "../src/helpers/audit-fix"
 
 export default test "Report and Cache Dynamic Formatting", { targets: [ "#standard", "#lint" ] }, [
 
@@ -212,5 +213,63 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
         await fs.rm tempDir, recursive: true, force: true
       catch
         null
+
+  test "buildIssuesXml injects matching audit guidelines for unfixable lint codes", ->
+    issues = [
+      {
+        task: "lint"
+        line: 10
+        code: "postfix-return"
+        message: "Postfix conditional with return. Use structural if/else."
+      }
+      {
+        task: "lint"
+        line: 25
+        code: "c-style-execution"
+        message: "C-style function execution."
+      }
+      {
+        task: "lint"
+        line: 30
+        code: "line-length"
+        message: "Line exceeds 100 characters."
+      }
+      {
+        task: "lint"
+        line: 40
+        code: "multiline-anonymous-combinator"
+        message: "Multiline anonymous function passed to combinator."
+      }
+      {
+        task: "lint"
+        line: 50
+        code: "incidental-comprehension-return"
+        message: "Function terminates with a 'for' loop without an explicit 'return'."
+      }
+      {
+        task: "lint"
+        line: 60
+        code: "max-params"
+        message: "Function has too many parameters."
+      }
+      {
+        task: "lint"
+        line: 70
+        code: "unknown-code"
+        message: "Some unknown warning."
+      }
+    ]
+
+    xml = buildIssuesXml issues, "test.coffee"
+    assert ( xml.includes "<guideline>" )
+    assert ( xml.includes "Structural Conditionals for Returns" )
+    assert ( xml.includes "Function Invocation and Parentheses" )
+    assert ( xml.includes "Line Length and Code Layout" )
+    assert ( xml.includes "Complex Anonymous Combinator Callbacks" )
+    assert ( xml.includes "Interface Contract Return Violations" )
+    assert ( xml.includes "Function Length and Single Responsibility" )
+
+    unknownBlock = xml.split( "<issue" ).find ( s ) -> s.includes "unknown-code"
+    assert.equal ( unknownBlock.includes "<guideline>" ), false
 
 ]

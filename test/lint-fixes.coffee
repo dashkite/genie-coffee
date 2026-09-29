@@ -40,6 +40,32 @@ export default test "Lint Fixes Automation", { targets: [ "#standard", "#lint" ]
     testFix "value = ! @active", "value = !@active"
     testFix "done = ! $ready", "done = !$ready"
 
+  test "single-quotes auto-fixes single quotes to double quotes", ->
+    testFix "name = 'dashkite'", "name = \"dashkite\""
+    testFix "quote = 'it\\'s fine'", "quote = \"it's fine\""
+    testFix "dialogue = 'he said \"hello\"'", "dialogue = \"he said \\\"hello\\\"\""
+    testFix "literal = 'value is \\\#{notInterpolated}'", "literal = \"value is \\\#{notInterpolated}\""
+
+  test "redundant-return-await auto-fixes explicit return await and branch awaits", ->
+    testFix "fn = -> return await api.get \"/data\"", "fn = -> return api.get \"/data\""
+    testFix "fn = -> await api.get \"/data\"", "fn = -> api.get \"/data\""
+
+    condInput = """
+      fetchData = ( cond ) ->
+        if cond
+          return await api.get "/a"
+        else
+          await api.get "/b"
+    """
+    condExpected = """
+      fetchData = ( cond ) ->
+        if cond
+          return api.get "/a"
+        else
+          api.get "/b"
+    """
+    testFix condInput, condExpected
+
   test "compound fixes transform multiple rules cleanly on a single line", ->
     testFix "value unless active and ready", "value if !active && ready"
     testFix "unless a is b\n  return false", "if !a == b\n  return false"

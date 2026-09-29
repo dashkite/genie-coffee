@@ -142,6 +142,22 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
     ]
     assert.equal checkBlockRules(goodAwait).filter((v) -> v.code == "redundant-return-await").length, 0
 
+    conditionalExplicit = [
+      "fetchData = ( cond ) ->"
+      "  if cond"
+      "    return await api.get \"/a\""
+    ]
+    assert.equal checkBlockRules(conditionalExplicit).filter((v) -> v.code == "redundant-return-await").length, 1
+
+    conditionalImplicit = [
+      "fetchData = ( cond ) ->"
+      "  if cond"
+      "    await api.get \"/a\""
+      "  else"
+      "    await api.get \"/b\""
+    ]
+    assert.equal checkBlockRules(conditionalImplicit).filter((v) -> v.code == "redundant-return-await").length, 2
+
   test "incidental-comprehension-return triggers on trailing for loop missing return", ->
     badLoop = [
       "processItems = ( items ) ->"

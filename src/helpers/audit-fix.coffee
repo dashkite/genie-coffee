@@ -20,6 +20,31 @@ fixableLintCodes = new Set(
     .map ( rule ) -> rule.id
 )
 
+auditRulesFile = path.join __dirname, "audit-rules.yaml"
+auditRulesConfig = yaml.load fs.readFileSync auditRulesFile, "utf8"
+
+auditGuidelineByCode = new Map()
+for rule in auditRulesConfig ? []
+  for code in rule.codes ? []
+    guideline = if rule.title? then "#{ rule.title }: #{ rule.description?.trim() }" else rule.description?.trim()
+    auditGuidelineByCode.set code, guideline
+
+formatIssueNode = ( issue, filePath ) ->
+  task = issue.task ? (if issue.code? then "lint" else "audit")
+  codeAttr = if issue.code? then " code=\"#{ issue.code }\"" else ""
+  msg = issue.message ? issue.text
+  guideline = if issue.code? then auditGuidelineByCode.get issue.code else null
+  guidelineNode = if guideline? then "\n  <guideline>#{ guideline }</guideline>" else ""
+  """<issue task="#{ task }" file="#{ filePath }" line="#{ issue.line }"#{ codeAttr } severity="warn">
+  <message>#{ msg }</message>#{ guidelineNode }
+</issue>"""
+
+buildIssuesXml = ( issues, filePath = "source.coffee" ) ->
+  nodes =
+    for issue in issues
+      formatIssueNode issue, filePath
+  nodes.join "\n"
+
 auditFixSource = ( input, filePath = "source.coffee", issues = null ) ->
   if ! issues?
     issues = await checkSemanticRules input, filePath
@@ -27,16 +52,7 @@ auditFixSource = ( input, filePath = "source.coffee", issues = null ) ->
   if ( ! issues? ) || ( issues.length == 0 )
     return input
 
-  xmlNodes =
-    for issue in issues
-      task = issue.task ? (if issue.code? then "lint" else "audit")
-      codeAttr = if issue.code? then " code=\"#{ issue.code }\"" else ""
-      msg = issue.message ? issue.text
-      """<issue task="#{ task }" file="#{ filePath }" line="#{ issue.line }"#{ codeAttr } severity="warn">
-  <message>#{ msg }</message>
-</issue>"""
-
-  issuesXml = xmlNodes.join "\n"
+  issuesXml = buildIssuesXml issues, filePath
 
   prompt = """
     [SYSTEM BACKGROUND ALIGNMENT]
@@ -136,4 +152,10 @@ auditFix = ( context ) ->
   context
 
 export default auditFix
-export { auditFix, auditFixSource }
+export {
+  auditFix
+  auditFixSource
+  auditGuidelineByCode
+  formatIssueNode
+  buildIssuesXml
+}

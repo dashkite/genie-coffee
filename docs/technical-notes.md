@@ -26,26 +26,27 @@ Target configurations are resolved via `@dashkite/masonry-targets`. The default 
 
 The embedded linting task invokes a custom ESLint configuration carefully tailored for CoffeeScript development. It intentionally suppresses certain rules, like `max-lines`, because the transpilation process can occasionally generate disproportionately lengthy output from otherwise concise source files. Similarly, structural idioms in CoffeeScript—like mixins and classes—can cause inflated token counts in the generated JavaScript, necessitating these adjusted linting thresholds.
 
-### Custom Lint Rules
+### Custom Lint Rules and Behavior Registry
 
-To enforce syntactic DashKite coding guidelines that cannot be easily caught by standard ESLint parsers (which analyze the generated JavaScript AST), `genie-coffee` utilizes a custom regex-based linting engine. Rules are defined in `src/helpers/lint-rules.yaml`.
+To enforce syntactic DashKite coding guidelines that cannot be easily caught by standard ESLint parsers (which analyze the generated JavaScript AST), `genie-coffee` utilizes a compiler-backed Behavior Registry engine (`src/helpers/rules/`). Rules are declared in `src/helpers/lint-rules.yaml`.
 
-When adding a new syntactic rule, define the following fields:
-- `id`: A unique, kebab-case identifier for the rule (e.g., `single-quotes`).
-- `pattern`: The regex pattern to match violations against the raw CoffeeScript source.
+When defining a rule in `src/helpers/lint-rules.yaml`:
+- `id`: A unique, kebab-case identifier for the rule (e.g., `single-quotes`, `redundant-return-await`).
 - `message`: The descriptive warning message to output.
 - `severity`: Standard ESLint severity mapping (1 for warning, 2 for error).
-- `fix` (optional): If the violation can be deterministically resolved, provide a string replacement pattern (e.g., `"$1 ("`) or an object map mapping captured tokens to their replacements.
-- `negative_lookahead` (optional): Additional regex exclusions to prevent false positives.
-- `strip` (optional): A boolean indicating whether to strip comments/strings before evaluating the regex.
+- `condition`: Maps to an atomic condition behavior registered under `src/helpers/rules/conditions/` (e.g., `single-quotes: true`, `redundant-return-await: true`).
+- `action` (optional): If the violation can be deterministically resolved, maps to an atomic action behavior registered under `src/helpers/rules/actions/` (e.g., `splice`, `trim-whitespace`, or `double-quotes`).
 
-### Semantic Audit Rules
+Rules lacking an `action` block are considered non-deterministic and are routed to semantic audit remediation during `coffee:audit:fix`.
 
-For subjective or complex structural DashKite coding guidelines that cannot be deterministically caught by regex (e.g., "avoid superfluous defensive checks"), `genie-coffee` implements a semantic auditing phase powered by a generative language model.
+### Semantic Audit Rules and Lint Guideline Matching
 
-To instruct the agent to evaluate the codebase against new architectural guidelines, add a rule to `src/helpers/audit-rules.yaml`. Each rule requires only:
+For subjective, complex structural DashKite coding guidelines (e.g., "avoid superfluous defensive checks"), as well as unfixable lint violations (such as `postfix-return`, `c-style-execution`, and `line-length`), `genie-coffee` implements a semantic auditing and remediation phase powered by an embedded generative language model.
+
+Rules are defined in `src/helpers/audit-rules.yaml`:
 - `title`: A succinct name for the guideline.
 - `description`: A thorough, prompt-engineered explanation of the anti-pattern, including context on why it violates the guidelines and what valid alternatives look like.
+- `codes` (optional): An array of associated lint issue codes (e.g., `[ "postfix-return" ]`, `[ "c-style-execution" ]`, `[ "line-length" ]`). During `coffee:audit:fix`, `auditFixSource` indexes these codes to inject the corresponding `<guideline>` directly into the diagnostic XML nodes sent to the language model.
 
 ### Task Output Caching
 
