@@ -8,6 +8,7 @@ import lintFixesTests from "./lint-fixes"
 import rulesBehaviorsTests from "./rules-behaviors"
 import auditRulesTests from "./audit-rules"
 import auditFixesTests from "./audit-fixes"
+import reportAndCacheTests from "./report-and-cache"
 
 do ->
 
@@ -26,10 +27,10 @@ do ->
     lintRulesTests
     lintFixesTests
     rulesBehaviorsTests
+    reportAndCacheTests
     auditRulesTests
     auditFixesTests
 
   ]
 
   await print suite
-

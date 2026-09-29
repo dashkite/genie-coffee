@@ -1,5 +1,4 @@
 import { ESLint } from "eslint"
-import chalk from "chalk"
 import { SourceMap } from "node:module"
 import yaml from "js-yaml"
 import fs from "node:fs"
@@ -94,42 +93,6 @@ transpose = ( message, sourceMap ) ->
     endColumn: endColumn ? message.endColumn
   }
 
-isPretty = ->
-  not Boolean(
-    process.env.CI or
-    process.env.NO_COLOR or
-    process.env.TERM == "dumb"
-  )
-
-escapeXml = ( str ) ->
-  str
-    .replace /&/g, "&amp;"
-    .replace /</g, "&lt;"
-    .replace />/g, "&gt;"
-
-format = ({ line, column, message, severity, code }, excerpt, file) ->
-  if isPretty()
-    pipe = chalk.dim "│"
-    icon = if severity == 2 then "✖" else "⚠"
-    color = if severity == 2 then chalk.red else chalk.yellow
-    loc = chalk.dim "    ↳ line #{ line }, column #{ column }"
-    msg = "      #{ pipe } " + color "#{ icon } #{ message }"
-    if excerpt? and excerpt.length > 0
-      codeBlock = "      #{ pipe } #{ excerpt }"
-      "#{ loc }\n#{ codeBlock }\n#{ msg }"
-    else
-      "#{ loc }\n#{ msg }"
-  else
-    severityName = if severity == 2 then "error" else "warn"
-    codeTag = if excerpt? and excerpt.length > 0
-      "\n  <code>#{ escapeXml excerpt }</code>"
-    else
-      ""
-    codeAttr = if code then " code=\"#{ escapeXml code }\"" else ""
-    """<issue task="lint" file="#{ file }" line="#{ line }" column="#{ column }"#{ codeAttr } severity="#{ severityName }">#{ codeTag }
-  <message>#{ escapeXml message }</message>
-</issue>"""
-
 rulesFile = path.join __dirname, "lint-rules.yaml"
 rulesConfig = yaml.load fs.readFileSync rulesFile, "utf8"
 
@@ -158,7 +121,6 @@ checkCustomRules = ( lines ) ->
 lint = do ({ warn, error } = {}) ->
   warn = 1
   error = 2
-  newline = "\n"
   ( context ) ->
     { source, output, input } = context
     sourceMap = extractSourceMap output
@@ -169,25 +131,17 @@ lint = do ({ warn, error } = {}) ->
     context.cacheable.push "issues"
     
     results = await linter.lintText output, filePath: source.path
-    
-    hasPrintedHeader = false
-    getHeader = ->
-      if not hasPrintedHeader
-        hasPrintedHeader = true
-        if isPretty() then newline + chalk.cyan.bold("  ◆ #{ source.path }") else ""
-      else ""
 
     seenIssues = new Set()
-    emitIssue = ( text, isError, code, line, message ) ->
-      key = "#{code}:#{line}"
+    emitIssue = ( issue ) ->
+      key = "#{ issue.code }:#{ issue.line }"
       return if seenIssues.has key
       seenIssues.add key
-      context.issues.push { text, isError, code, line, message }
+      context.issues.push issue
 
     # 1. Process ESLint Messages
     for { messages } in results
-      for message, index in messages
-        header = getHeader()
+      for message in messages
         transposed = transpose message, sourceMap
         if transposed.ruleId == "no-return-await"
           transposed.code = "redundant-return-await"
@@ -195,24 +149,36 @@ lint = do ({ warn, error } = {}) ->
         else
           transposed.code = message.ruleId
         excerpt = lines?[ transposed.line - 1 ]?.trim()
-        formatted = format transposed, excerpt, source.path
-        
-        text = if header then "#{header}\n#{formatted}" else formatted
-        emitIssue text, error == transposed.severity, transposed.code, transposed.line, transposed.message
+
+        emitIssue
+          task: "lint"
+          file: source.path
+          line: transposed.line
+          column: transposed.column
+          code: transposed.code
+          message: transposed.message
+          severity: transposed.severity
+          isError: (error == transposed.severity)
+          excerpt: excerpt
 
     # 2. Process Custom CoffeeScript Rules via Behavior Registry
     if input?
       customIssues = evaluate context, rulesConfig
       for issue in customIssues
-        header = getHeader()
         excerpt = lines?[ issue.line - 1 ]?.trim()
-        formatted = format issue, excerpt, source.path
-        
-        text = if header then "#{header}\n#{formatted}" else formatted
-        emitIssue text, error == issue.severity, issue.code, issue.line, issue.message
+
+        emitIssue
+          task: "lint"
+          file: source.path
+          line: issue.line
+          column: issue.column
+          code: issue.code
+          message: issue.message
+          severity: issue.severity
+          isError: (error == issue.severity)
+          excerpt: excerpt
 
     context
 
 export default lint
 export { lint, checkCustomRules, checkBlockRules }
-
