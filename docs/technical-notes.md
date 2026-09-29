@@ -65,5 +65,34 @@ To ensure deterministic fixes are handled prior to invoking the language model, 
 2. `coffee:lint` re-evaluates the targets and refreshes the `.genie/coffee/lint` task cache with only the remaining unfixable lint violations (such as high function arity `max-params`).
 3. For each file, `auditFix` aggregates semantic audit issues (from `.genie/coffee/audit` or `checkSemanticRules`) with any remaining unfixable lint diagnostics. Files with zero violations are bypassed immediately.
 4. For each file with detected issues, it constructs an alignment prompt containing the serialized XML diagnostics and the raw source code.
-5. It invokes `agy` in non-interactive print mode (`--dangerously-skip-permissions --print`) with explicit output boundaries (`<fixed_code>`), instructing the model to rewrite the CoffeeScript source to resolve all violations while preserving functional contracts and adhering to DashKite formatting rules.
+5. It invokes `agy` in non-interactive print mode (`--print`) with explicit output boundaries (`<fixed_code>`), instructing the model to rewrite the CoffeeScript source to resolve all violations while preserving functional contracts and adhering to DashKite formatting rules.
 6. The extracted compliant code overwrites the source file on disk, and the corresponding `.genie/coffee/audit` and `.genie/coffee/lint` cache markers are purged so subsequent verification passes re-evaluate the modified source.
+
+### Safe Headless Execution and Permission Management
+
+Both `coffee:audit` and `coffee:audit:fix` delegate generative reasoning to `agy`, the Antigravity CLI, running in non-interactive print mode (`agy --print`).
+
+#### The Problem with Permission Bypass Flags
+
+When `agy` is launched interactively in a terminal, it prompts the user whenever a tool requires permission (such as running shell commands via `run_command` or modifying files). However, in automated, headless contexts (such as CI runners, background task loops, or parent Node.js subprocesses via `execa`), there is no interactive TTY to solicit user approval. In such headless environments, any tool invocation requiring permission check fails immediately unless pre-approved.
+
+Previously, `--dangerously-skip-permissions` was sometimes used to prevent headless processes from blocking. However, relying on `--dangerously-skip-permissions` introduces severe operational risks:
+- It disables all permission safeguards, allowing an autonomous agent to execute arbitrary shell commands or overwrite unintended files.
+- It masks prompt engineering defects where the agent is mistakenly instructed to perform multi-step workflows instead of a single, well-scoped transformation.
+
+#### Pure In-Memory Static Refactoring
+
+Analysis of the `coffee:audit` and `coffee:audit:fix` tasks revealed that **the embedded language model does not require any tool execution whatsoever**:
+- **Node handles all system interactions**: The Node runtime in `genie-coffee` orchestrates file discovery, reads source files from disk, performs AST parsing and composite source-map translation, manages cache markers, diffs output, and safely writes refactored code back to disk.
+- **The model performs pure text transformation**: In `coffee:audit`, the model takes source code and returns structured XML diagnostics. In `coffee:audit:fix`, the model takes source code plus XML diagnostics and returns compliant CoffeeScript within `<fixed_code>` tags.
+
+Earlier prompts inadvertently included workflow directives (such as *"resume your original plan and proceed with your intended workflow (e.g., running tests)"*), which prompted the model to invoke `run_command` to execute test suites or search utilities like `find`.
+
+By eliminating workflow continuation instructions and enforcing explicit negative constraints at both the prompt header and footer:
+```
+Do NOT call any tools or execute shell commands. Perform only in-memory static refactoring of the provided code.
+Output ONLY the complete updated CoffeeScript source code enclosed in <fixed_code> and </fixed_code> tags.
+Do NOT call any tools, run tests, or include conversational preamble, markdown backticks, or explanations outside the tags.
+```
+
+The language model operates strictly as a zero-tool text transformer. As a result, `agy --print` runs reliably and safely under standard default permissions without triggering permission prompts, completely eliminating the need for `--dangerously-skip-permissions`.

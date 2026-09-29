@@ -54,11 +54,11 @@ Purges the internal linting cache by deleting the `.genie/coffee/lint` directory
 
 ### `coffee:audit`
 
-Semantically evaluates the CoffeeScript source files against architectural DashKite coding guidelines (defined in `src/helpers/audit-rules.yaml`) using an embedded generative language model. Emits validation errors in structured XML format. This task is hooked into the standard `audit` lifecycle task.
+Semantically evaluates the CoffeeScript source files against architectural DashKite coding guidelines (defined in `src/helpers/audit-rules.yaml`) using an embedded generative language model invoked via `agy --print`. Emits validation errors in structured XML format without requiring permission bypass flags. This task is hooked into the standard `audit` lifecycle task.
 
 ### `coffee:audit:fix`
 
-Runs `coffee:lint:fix` and `coffee:lint` as prerequisites to clear and isolate unfixable lint violations, then evaluates CoffeeScript source files for remaining semantic audit and lint issues (such as high function arity `max-params`). Invokes the embedded language model to refactor and remediate the source files in place. The refactoring prompt emulates the ephemeral system prompt injection used in Dust Bunny's continuous alignment loop. This task is hooked into the standard `audit:fix` lifecycle task.
+Runs `coffee:lint:fix` and `coffee:lint` as prerequisites to clear and isolate unfixable lint violations, then evaluates CoffeeScript source files for remaining semantic audit and lint issues (such as high function arity `max-params`). Invokes the embedded language model via `agy --print` to refactor and remediate the source files in place. The refactoring prompt enforces in-memory static transformation with zero tool execution, completely eliminating the need for `--dangerously-skip-permissions`. This task is hooked into the standard `audit:fix` lifecycle task.
 
 ### `coffee:audit:clean`
 
