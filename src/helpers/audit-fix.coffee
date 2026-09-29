@@ -59,18 +59,17 @@ auditFixSource = ( input, filePath = "source.coffee", issues = null ) ->
     The continuous alignment loop detected the following issues on #{ filePath }:
     #{ issuesXml }
 
-    Please fix these issues immediately. Once resolved, resume your original plan and proceed with your intended workflow (e.g., running tests).
-
     Original CoffeeScript source:
     #{ input }
 
     Refactor the CoffeeScript source code to resolve all identified issues while strictly preserving required functionality and adhering to Dashkite coding guidelines.
-    Output the complete updated CoffeeScript source code enclosed in <fixed_code> and </fixed_code> tags.
-    Do NOT include any conversational preamble, markdown backticks, or explanations outside the tags.
+    Do NOT call any tools or execute shell commands. Perform only in-memory static refactoring of the provided code.
+    Output ONLY the complete updated CoffeeScript source code enclosed in <fixed_code> and </fixed_code> tags.
+    Do NOT call any tools, run tests, or include conversational preamble, markdown backticks, or explanations outside the tags.
   """
 
   { stdout } = await execa "agy",
-    [ "--dangerously-skip-permissions", "--print", prompt ],
+    [ "--print", prompt ],
     env:
       "GENIE_COFFEE_AUDIT": "true"
 

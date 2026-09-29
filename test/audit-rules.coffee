@@ -4,7 +4,7 @@ import { checkSemanticRules } from "../src/helpers/audit"
 
 export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
 
-  test "Superfluous Defensive Checks", { wait: 120000 }, ->
+  test "Superfluous Defensive Checks", { wait: 180000 }, ->
     code = """
       fetchUser = ( id ) ->
         return null if ! id?
@@ -17,7 +17,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
       ( msg.includes "defensive" ) || ( msg.includes "fail fast" ) || ( msg.includes "mask" )
     )
 
-  test "Complex Anonymous Combinator Callbacks", { wait: 120000 }, ->
+  test "Complex Anonymous Combinator Callbacks", { wait: 180000 }, ->
     code = """
       processUsers = ( users ) ->
         users.map ( user ) ->
@@ -33,7 +33,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
       ( msg.includes "combinator" ) || ( msg.includes "anonymous" ) || ( msg.includes "callback" ) || ( msg.includes "map" )
     )
 
-  test "Function Length and Single Responsibility", { wait: 120000 }, ->
+  test "Function Length and Single Responsibility", { wait: 180000 }, ->
     code = """
       complexHandler = ( request ) ->
         step1 = validateHeader request
@@ -55,7 +55,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
       ( msg.includes "length" ) || ( msg.includes "responsibility" ) || ( msg.includes "exceed" ) || ( msg.includes "10" ) || ( msg.includes "lines" )
     )
 
-  test "No Arbitrary Abbreviations", { wait: 120000 }, ->
+  test "No Arbitrary Abbreviations", { wait: 180000 }, ->
     code = """
       updateConfig = ( usr, cfg, cb ) ->
         el = getElement usr
@@ -67,7 +67,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
       ( msg.includes "abbreviation" ) || ( msg.includes "usr" ) || ( msg.includes "cfg" ) || ( msg.includes "cb" )
     )
 
-  test "Error Handling and Exception Swallowing", { wait: 120000 }, ->
+  test "Error Handling and Exception Swallowing", { wait: 180000 }, ->
     code = """
       loadSettings = ( path ) ->
         try
@@ -81,7 +81,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
       ( msg.includes "swallow" ) || ( msg.includes "exception" ) || ( msg.includes "error" ) || ( msg.includes "fallback" )
     )
 
-  test "Contract-Based Boundary Enforcement", { wait: 120000 }, ->
+  test "Contract-Based Boundary Enforcement", { wait: 180000 }, ->
     code = """
       # Internal calculation helper
       internalCalculateTax = ( subtotal, rate ) ->
@@ -95,7 +95,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
       ( msg.includes "contract" ) || ( msg.includes "boundary" ) || ( msg.includes "internal" ) || ( msg.includes "defensive" )
     )
 
-  test "Interface Contract Return Violations and Incidental Comprehensions", { wait: 120000 }, ->
+  test "Interface Contract Return Violations and Incidental Comprehensions", { wait: 180000 }, ->
     code = """
       # Void procedure to clear cache entries
       clearSessionCache = ( cache, keys ) ->

@@ -37,7 +37,7 @@ checkSemanticRules = ( input, filePath = "source.coffee" ) ->
   """
 
   { stdout } = await execa "agy",
-    [ "--dangerously-skip-permissions", "--print", prompt ],
+    [ "--print", prompt ],
     env:
       "GENIE_COFFEE_AUDIT": "true"
 
