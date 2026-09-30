@@ -141,10 +141,10 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
           line: 12
           column: 4
           code: "line-length"
-          message: "Line exceeds 100 characters."
+          message: "Line exceeds 80 characters."
           severity: 1
           isError: false
-          excerpt: "x = " + "a".repeat(100)
+          excerpt: "x = " + "a".repeat(80)
         ]
 
       report context
@@ -153,7 +153,7 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
       output = logged.join "\n"
       assert.equal (output.includes "src/test.coffee"), true
       assert.equal (output.includes "line 12, column 4"), true
-      assert.equal (output.includes "Line exceeds 100 characters."), true
+      assert.equal (output.includes "Line exceeds 80 characters."), true
       assert.equal (output.includes "<issue"), false
     finally
       if originalCI? then process.env.CI = originalCI else delete process.env.CI
@@ -233,7 +233,7 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
         task: "lint"
         line: 30
         code: "line-length"
-        message: "Line exceeds 100 characters."
+        message: "Line exceeds 80 characters."
       }
       {
         task: "lint"

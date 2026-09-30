@@ -5,7 +5,7 @@ condition = ( context, params ) ->
   sourceLines = lines ? input?.split( "\n" ) ? []
   matches = []
 
-  maxLength = if typeof params == "number" then params else ( params?[ "max-length" ] ? 100 )
+  maxLength = if typeof params == "number" then params else ( params?[ "max-length" ] ? 80 )
 
   for line, index in sourceLines
     if line.length > maxLength

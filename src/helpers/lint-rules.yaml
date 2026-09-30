@@ -32,11 +32,11 @@
     c-style-execution: true
 
 - id: line-length
-  message: "Line exceeds 100 characters."
+  message: "Line exceeds 80 characters."
   severity: 1
   condition:
     line-length:
-      max-length: 100
+      max-length: 80
 
 - id: forbidden-unless
   message: "Forbidden English keyword 'unless'. Use symbolic 'if !'."

@@ -70,9 +70,9 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
     ]
     assert.equal clean.filter((v) -> v.code == "c-style-execution").length, 0
 
-  test "line-length triggers only when line exceeds 100 characters", ->
-    shortLine = "x = " + "a".repeat(95)
-    longLine = "x = " + "a".repeat(100)
+  test "line-length triggers only when line exceeds 80 characters", ->
+    shortLine = "x = " + "a".repeat(75)
+    longLine = "x = " + "a".repeat(80)
     
     assert.equal checkCustomRules([ shortLine ]).filter((v) -> v.code == "line-length").length, 0
     assert.equal checkCustomRules([ longLine ]).filter((v) -> v.code == "line-length").length, 1

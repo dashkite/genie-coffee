@@ -75,6 +75,6 @@
   title: "Line Length and Code Layout"
   codes: [ "line-length" ]
   description: >
-    Identify lines exceeding 100 characters. Refactor long lines by decomposing complex expressions,
+    Identify lines exceeding 80 characters. Refactor long lines by decomposing complex expressions,
     wrapping argument lists cleanly across lines, or extracting descriptive intermediate variables
-    or named helper functions to ensure every line remains within 100 characters.
+    or named helper functions to ensure every line remains within 80 characters.

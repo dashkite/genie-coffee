@@ -226,15 +226,15 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "#standard", "
     rule =
       id: "line-length"
       severity: 1
-      message: "Line exceeds 100 characters."
+      message: "Line exceeds 80 characters."
       condition:
         "line-length":
-          "max-length": 100
+          "max-length": 80
 
-    violations = evaluate { input: "x = " + "a".repeat( 100 ) }, [ rule ]
+    violations = evaluate { input: "x = " + "a".repeat( 80 ) }, [ rule ]
     assert.equal violations.length, 1
 
-    clean = evaluate { input: "x = " + "a".repeat( 95 ) }, [ rule ]
+    clean = evaluate { input: "x = " + "a".repeat( 75 ) }, [ rule ]
     assert.equal clean.length, 0
 
   test "actions & fix: applies declarative splices and compound fixes cleanly", ->
