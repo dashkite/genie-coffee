@@ -137,14 +137,19 @@ When executed:
 
 #### Configuration Options
 
-The convergence loop thresholds can be customized in your project's `genie.yaml` under the `audit` stanza (or `coffee.audit`):
+The convergence loop thresholds can be customized in your project's `genie.yaml` under the `coffee.audit` section:
 
 ```yaml
-audit:
-  maxFixPasses: 30       # Maximum number of automated fix attempts (default: 30)
-  tokenBudget: 500000    # Cumulative LLM token budget limit (default: 500,000)
-  turnWatermark: 25      # Recycles the warm audit stream after N clean turns (default: 25)
-  maxDuration: 900000    # Maximum execution duration in milliseconds (default: 15 minutes)
+coffee:
+  audit:
+    max:
+      iterations: 30       # Maximum number of automated fix attempts (default: 30)
+      tokens: 500000       # Cumulative LLM token budget limit (default: 500,000)
+      duration: 900000     # Maximum execution duration in milliseconds (default: 15 minutes)
+    session:
+      max:
+        turns: 25          # Recycles the warm audit stream after N clean turns (default: 25)
+        tokens: 100000     # Recycles the warm audit stream after N process tokens (default: 100,000)
 ```
 
 ## Other Resources

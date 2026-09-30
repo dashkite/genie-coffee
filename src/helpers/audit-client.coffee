@@ -5,10 +5,11 @@ import defaults from "./defaults"
 class AuditClient
 
   constructor: ( options = {} ) ->
-    @options = { defaults.audit..., options... }
-    @turnWatermark = @options.turnWatermark
-    @tokenWatermark = @options.tokenWatermark
-    @budget = @options.tokenBudget ? @options.budget ? defaults.audit.tokenBudget
+    @options = options
+    @budget = options.max?.tokens ? defaults.audit.max.tokens
+    @sessionMax =
+      turns: options.session?.max?.turns ? defaults.audit.session.max.turns
+      tokens: options.session?.max?.tokens ? defaults.audit.session.max.tokens
     @SessionClass = options.Session ? options.SessionClass ? AuditSession
     @agent = @options.agent
     @session = null
@@ -25,7 +26,7 @@ class AuditClient
     @tokens += tokensUsed
     @turns += 1
 
-    shouldRecycle = ( @session.turns >= @turnWatermark ) || ( @session.tokens >= @tokenWatermark )
+    shouldRecycle = ( @session.turns >= @sessionMax.turns ) || ( @session.tokens >= @sessionMax.tokens )
     if shouldRecycle
       @recycle().catch -> null
 

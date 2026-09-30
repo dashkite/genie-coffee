@@ -71,14 +71,14 @@ To eliminate this fragility, `coffee:audit:fix` uses a **fixed-point convergence
    - **(a) Clean Pass**: All target files pass all architectural rules with 0 violations.
    - **(b1) Zero-Delta Quiescence**: The fix produced no disk modification (`newHash == prevHash`), halting safely and reporting the unresolvable issue to the console for developer review.
    - **(b2) Cyclic Quiescence**: The repository returned to an earlier tree state (`seenHashes.has(newHash)`), detecting an oscillating conflict between rules and halting cleanly.
-   - **(c) Safety Budgets**: Halts if cumulative tokens (`tokenBudget`), fix passes (`maxFixPasses`), or elapsed duration (`maxDuration`) configured in `genie.yaml` under `audit:` are exceeded.
+   - **(c) Safety Budgets**: Halts if cumulative tokens (`coffee.audit.max.tokens`), fix passes (`coffee.audit.max.iterations`), or elapsed duration (`coffee.audit.max.duration`) configured in `genie.yaml` are exceeded.
 
 #### Component Decomposition & Encapsulated State
 
 The audit and remediation system is structured into cleanly bounded components avoiding compound property names:
-* **`AuditOrchestrator` (`src/helpers/audit-orchestrator.coffee`)**: Controls the top-level convergence loop, tracking wall-clock duration (`maxDuration`), repository state hashes (`seen`, `state`), and maximum remediation passes (`maxFixPasses`).
+* **`AuditOrchestrator` (`src/helpers/audit-orchestrator.coffee`)**: Controls the top-level convergence loop, tracking wall-clock duration (`max.duration`), repository state hashes (`seen`, `state`), and maximum remediation passes (`max.iterations`).
 * **`AuditChecker` (`src/helpers/audit-checker.coffee`)**: Manages the domain search space ($\text{files} \times \text{rules}$). Evaluates code via `AuditClient` and provides `findViolation` (for single-issue short-circuiting) and `findAllViolations` (for comprehensive audits).
-* **`AuditClient` (`src/helpers/audit-client.coffee`)**: Long-lived client facade managing run-level `tokens`, `turns`, and `budget`. Manages ephemeral `AuditSession` instances and triggers recycling when session watermarks are crossed.
+* **`AuditClient` (`src/helpers/audit-client.coffee`)**: Long-lived client facade managing run-level `tokens`, `turns`, and `budget` (`max.tokens`). Manages ephemeral `AuditSession` instances and triggers recycling when session watermarks (`session.max.turns`, `session.max.tokens`) are crossed.
 * **`AuditSession` (`src/helpers/audit-session.coffee`)**: Encapsulates a single OS child process running `agy stream-json`. Owns the child process handle, NDJSON stream parser, and process-local `tokens` and `turns`.
 * **`AuditFixer` (`src/helpers/audit-fixer.coffee`)**: Encapsulates surgical remediation via `agy --agent audit-fix --mode accept-edits`, checking disk content after agent execution and applying safe code extraction fallback if necessary.
 

@@ -28,10 +28,21 @@ class AuditOrchestrator
   constructor: ( options = {}, dependencies = {} ) ->
     @options = options
     @targets = options.targets
-    @auditOpts = { defaults.audit..., ( options.audit ? {} )... }
-    @maxPasses = @auditOpts.maxFixPasses
-    @maxDuration = @auditOpts.maxDuration
-    @budget = @auditOpts.tokenBudget
+    auditConfig = options.audit ? {}
+    @auditOpts =
+      max: {
+        defaults.audit.max...
+        ( auditConfig.max ? {} )...
+      }
+      session:
+        max: {
+          defaults.audit.session.max...
+          ( auditConfig.session?.max ? {} )...
+        }
+
+    @maxPasses = @auditOpts.max.iterations
+    @maxDuration = @auditOpts.max.duration
+    @budget = @auditOpts.max.tokens
 
     @getRepoHash = dependencies.getRepoStateHash ? defaultGetRepoStateHash
     @Path = dependencies.Path ? Path

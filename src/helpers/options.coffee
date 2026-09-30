@@ -10,15 +10,20 @@ Options =
 
   get: ( Genie ) ->
     coffeeConfig = ( Genie.get "coffee" ) ? {}
-    auditTopLevel = ( Genie.get "audit" ) ? {}
     options = { defaults..., coffeeConfig... }
     if Array.isArray options.targets
       options.targets = expand options.targets
-    options.audit = {
-      defaults.audit...
-      auditTopLevel...
-      ( coffeeConfig.audit ? {} )...
-    }
+    auditConfig = coffeeConfig.audit ? {}
+    options.audit =
+      max: {
+        defaults.audit.max...
+        ( auditConfig.max ? {} )...
+      }
+      session:
+        max: {
+          defaults.audit.session.max...
+          ( auditConfig.session?.max ? {} )...
+        }
     options
 
 export default Options

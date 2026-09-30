@@ -41,19 +41,23 @@ export default test "Audit Client Streaming & Recycling", { targets: [ "#standar
 
   test "initializes with configurable watermarks and budget", ->
     client = new AuditClient
-      turnWatermark: 10
-      tokenWatermark: 50000
-      tokenBudget: 200000
-    assert.equal client.turnWatermark, 10
-    assert.equal client.tokenWatermark, 50000
+      max: tokens: 200000
+      session:
+        max:
+          turns: 10
+          tokens: 50000
+    assert.equal client.sessionMax.turns, 10
+    assert.equal client.sessionMax.tokens, 50000
     assert.equal client.budget, 200000
     assert.equal client.turns, 0
     assert.equal client.tokens, 0
 
   test "accumulates tokens and turns across multiple evaluations", ->
     client = new AuditClient
-      turnWatermark: 50
-      tokenWatermark: 50000
+      session:
+        max:
+          turns: 50
+          tokens: 50000
       SessionClass: MockSession
 
     await client.evaluate "prompt 1"
@@ -64,8 +68,10 @@ export default test "Audit Client Streaming & Recycling", { targets: [ "#standar
 
   test "triggers recycle when session reaches turn watermark", ->
     client = new AuditClient
-      turnWatermark: 2
-      tokenWatermark: 50000
+      session:
+        max:
+          turns: 2
+          tokens: 50000
       SessionClass: MockSession
 
     await client.evaluate "turn 1"
@@ -84,8 +90,10 @@ export default test "Audit Client Streaming & Recycling", { targets: [ "#standar
 
   test "triggers recycle when session reaches token watermark", ->
     client = new AuditClient
-      turnWatermark: 50
-      tokenWatermark: 500
+      session:
+        max:
+          turns: 50
+          tokens: 500
       SessionClass: HeavyMockSession
 
     await client.evaluate "turn 1"

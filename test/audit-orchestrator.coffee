@@ -183,7 +183,7 @@ export default test "Audit Orchestrator Convergence & Quiescence", { targets: [ 
 
     orchestrator = new AuditOrchestrator {
       targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
-      audit: maxFixPasses: 3
+      audit: max: iterations: 3
     }, {
       fs: mockFs
       client: client
@@ -213,7 +213,7 @@ export default test "Audit Orchestrator Convergence & Quiescence", { targets: [ 
 
     orchestrator = new AuditOrchestrator {
       targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
-      audit: tokenBudget: 500000
+      audit: max: tokens: 500000
     }, {
       fs: mockFs
       client: client
