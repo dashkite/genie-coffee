@@ -64,4 +64,28 @@ export default test "Audit Fixer Agent Invocation & Fallbacks", { targets: [ "#s
 
     assert.equal written, fixedCode
 
+  test "retries when execution encounters transient API errors", ->
+    attempts = 0
+    mockExec = ( cmd, args, opts ) ->
+      attempts++
+      if attempts == 1
+        Promise.reject new Error "429 ResourceExhausted (rate limit exceeded)"
+      else
+        Promise.resolve stdout: "Success after retry"
+
+    mockFs =
+      existsSync: -> true
+      readFileSync: -> "code"
+      writeFileSync: -> null
+
+    fixer = new AuditFixer { retries: 2 },
+      exec: mockExec
+      fs: mockFs
+
+    rule = id: "sample-rule", title: "Sample Rule"
+    issue = line: 1, message: "Violation"
+
+    await fixer.fix "src/app.coffee", rule, issue
+    assert.equal attempts, 2
+
 ]

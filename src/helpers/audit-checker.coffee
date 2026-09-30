@@ -14,11 +14,13 @@ class AuditChecker
     result = await @client.checkRule content, filePath, rule
     result?.issues ? []
 
-  findViolation: ( files ) ->
+  findViolation: ( files, onCheck ) ->
     for filePath in files
       continue if ! @fs.existsSync filePath
       content = @fs.readFileSync filePath, "utf8"
       for rule in @rules
+        ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
+        onCheck? filePath, ruleTitle, rule
         issues = await @check content, filePath, rule
         if issues.length > 0
           return
@@ -27,12 +29,14 @@ class AuditChecker
             issue: issues[ 0 ]
     null
 
-  findAllViolations: ( files ) ->
+  findAllViolations: ( files, onCheck ) ->
     violations = []
     for filePath in files
       continue if ! @fs.existsSync filePath
       content = @fs.readFileSync filePath, "utf8"
       for rule in @rules
+        ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
+        onCheck? filePath, ruleTitle, rule
         issues = await @check content, filePath, rule
         for issue in issues
           violations.push

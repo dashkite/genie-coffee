@@ -21,27 +21,58 @@ buildAuditPrompt = ( numberedCode, filePath, rule ) ->
 
     Do NOT use any tools. Perform only static analysis of the code provided above.
 
-    If you find any violations, you MUST output them strictly in the following XML format:
-    <issue task="audit" file="#{ filePath }" line="[LINE_NUMBER]" code="#{ ruleCode }" severity="warn">
-      <message>[DESCRIPTION OF ISSUE]</message>
-    </issue>
+    If you find any violations, you MUST output a JSON array of issue objects:
+    [
+      {
+        "line": 42,
+        "message": "Description of issue"
+      }
+    ]
 
-    Only output the raw XML nodes. Do NOT include markdown code blocks, explanations, or conversational text.
-    If there are no violations, output exactly: <!-- OK -->
+    Only output the raw JSON array. Do NOT include markdown code blocks, explanations, or conversational text.
+    If there are no violations, output exactly: []
   """
 
 parseAuditOutput = ( output, ruleCode ) ->
-  if ( ! output ) || ( output == "<!-- OK -->" )
-    return []
+  trimmed = output?.trim() ? ""
+  return [] if ( ! trimmed ) || ( trimmed == "[]" ) || ( trimmed == "<!-- OK -->" )
 
-  issues = []
-  regex = /<issue[^>]*line="([^"]+)"[^>]*>[\s\S]*?<message>([\s\S]*?)<\/message>/g
-  while ( match = regex.exec output ) != null
-    issues.push
-      line: parseInt match[ 1 ]
+  cleanOutput = trimmed
+  fenceMatch = trimmed.match /```(?:json)?\n?([\s\S]*?)```/
+  if fenceMatch?
+    cleanOutput = fenceMatch[ 1 ].trim()
+
+  start = cleanOutput.indexOf "["
+  end = cleanOutput.lastIndexOf "]"
+  if ( start == -1 ) || ( end == -1 ) || ( end < start )
+    legacyIssues = []
+    legacyRegex = /<issue[^>]*>[\s\S]*?<message>([\s\S]*?)<\/message>/g
+    attrRegex = /line=["']?(\d+)["']?/
+    while ( match = legacyRegex.exec trimmed ) != null
+      lineMatch = match[ 0 ].match attrRegex
+      legacyIssues.push
+        line: if lineMatch? then parseInt lineMatch[ 1 ], 10 else undefined
+        code: ruleCode
+        message: match[ 1 ].trim()
+    return legacyIssues
+
+  jsonStr = cleanOutput.slice start, end + 1
+  try
+    parsed = JSON.parse jsonStr
+    return [] if ! Array.isArray parsed
+    for item in parsed
+      line = if typeof item.line == "number"
+        item.line
+      else if item.line?
+        parsedLine = parseInt item.line, 10
+        if isNaN parsedLine then undefined else parsedLine
+      else
+        undefined
+      line: line
       code: ruleCode
-      message: match[ 2 ].trim()
-  issues
+      message: item.message?.trim() ? ""
+  catch error
+    []
 
 checkSemanticRule = ( input, filePath, rule ) ->
   if ! input?

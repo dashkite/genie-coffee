@@ -280,4 +280,39 @@ export default test "Audit Orchestrator Convergence & Quiescence", { targets: [ 
     assert.equal ( checkedFiles.includes "src/part-a.coffee" ), true
     assert.equal ( checkedFiles.includes "src/part-b.coffee" ), true
 
+  test "terminates with fix-error when agent execution fails instead of declaring quiescence", ->
+    client =
+      checkRule: -> Promise.resolve issues: [ { line: 15, message: "Line too long" } ]
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 50
+      turns: 1
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/error.coffee" ]
+
+    getRepoStateHash = -> "hash_unmodified"
+
+    mockFixer =
+      fix: -> Promise.reject new Error "API process crashed"
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+    }, {
+      fs: mockFs
+      client: client
+      fixer: mockFixer
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-line", title: "Line Length and Code Layout" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "fix-error"
+    assert.notEqual summary.exitReason, "quiescence-zero-delta"
+    assert.equal summary.unresolvedIssue.file, "src/error.coffee"
+    assert.equal summary.unresolvedIssue.issue.line, 15
+    assert.equal summary.unresolvedIssue.error, "API process crashed"
+
 ]

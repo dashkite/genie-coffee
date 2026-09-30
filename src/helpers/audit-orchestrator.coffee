@@ -89,7 +89,11 @@ class AuditOrchestrator
         break
 
       targetFiles = await discoverTargetFiles @targets, @Path
-      violation = await @checker.findViolation targetFiles
+
+      onCheck = ( file, ruleTitle ) =>
+        console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file } (#{ @state.slice 0, 7 })"
+
+      violation = await @checker.findViolation targetFiles, onCheck
 
       if ! violation?
         exitReason = "clean-pass"
@@ -99,12 +103,20 @@ class AuditOrchestrator
       { file, rule, issue } = violation
       @fixCount++
       ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
-      console.log chalk.blue "Fixing [#{ ruleTitle }] in #{ file } (line #{ issue.line }): #{ issue.message }"
+      lineInfo = if issue.line? then " (line #{ issue.line })" else ""
+      console.log chalk.blue "Fixing [#{ ruleTitle }] in #{ file }#{ lineInfo }: #{ issue.message }"
 
       try
         await @fixer.fix file, rule, issue
       catch fixError
-        console.error chalk.red "Agent fix failed for #{ file } [#{ ruleTitle }]: #{ fixError.message }"
+        exitReason = "fix-error"
+        unresolvedIssue =
+          file: file
+          rule: ruleTitle
+          issue: issue
+          error: fixError.message
+        console.error chalk.red "Agent fix failed for #{ file } [#{ ruleTitle }]#{ lineInfo }: #{ fixError.message }"
+        break
 
       newHash = @getRepoHash()
 
@@ -114,7 +126,7 @@ class AuditOrchestrator
           file: file
           rule: ruleTitle
           issue: issue
-        console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta): Agent fix produced no changes on disk for #{ file } [#{ ruleTitle }]."
+        console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta): Agent fix produced no changes on disk for #{ file } [#{ ruleTitle }]#{ lineInfo }."
         console.warn chalk.yellow "  Remaining issue requires developer review: #{ issue.message }"
         break
 
@@ -125,7 +137,7 @@ class AuditOrchestrator
           rule: ruleTitle
           issue: issue
         console.warn chalk.yellow "⚠ Quiescence reached (Cycle Detected): Repository returned to previously seen state (#{ newHash.slice 0, 7 })."
-        console.warn chalk.yellow "  Conflicting rules detected around #{ file } [#{ ruleTitle }]."
+        console.warn chalk.yellow "  Conflicting rules detected around #{ file } [#{ ruleTitle }]#{ lineInfo }."
         break
 
       @seen.add newHash
