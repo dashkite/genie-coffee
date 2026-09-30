@@ -121,9 +121,31 @@ Violations are emitted using the same structured XML `issue` format as the linte
 
 ### Semantic Auto-Fixing (`coffee:audit:fix`)
 
-Genie Coffee includes an automated semantic remediation task (`coffee:audit:fix`), hooked into the lifecycle `audit:fix` task. When executed, it runs `coffee:lint:fix` and `coffee:lint` as prerequisites to clear deterministic regex fixes and isolate remaining unfixable lint violations (such as high function arity `max-params`). It then aggregates these remaining lint issues with architectural audit violations, emulating the ephemeral prompt injection performed by Dust Bunny.
+Genie Coffee includes an automated, state-driven semantic remediation loop (`coffee:audit:fix`), hooked into the lifecycle `audit:fix` task. Rather than batching multiple issues into a single prompt or relying on static file lists, `audit:fix` treats the **repository working tree as the authoritative state machine** using Git tree hashing (`git write-tree` via an isolated `GIT_INDEX_FILE`).
 
-It packages the detected XML issues and the original source into an alignment prompt directing the generative language model to refactor the code in accordance with DashKite guidelines. The refactored code is written to disk, and both lint and audit task cache markers for modified files are invalidated so subsequent verification runs confirm full alignment.
+When executed:
+1. It runs `coffee:lint:fix` as a prerequisite to resolve deterministic formatting and syntax violations up front.
+2. It discovers all target source files matching the target glob configurations.
+3. It audits files just-in-time against architectural guidelines using a warm `agy` streaming JSON process (`--input-format stream-json --output-format stream-json`).
+4. As soon as a single violation is identified, the loop halts the audit pass and dispatches a dedicated `audit-fix` agent on that specific issue.
+5. After the agent applies the fix, the loop computes the new Git working tree state hash and evaluates convergence:
+   - **Condition (a) Clean Pass**: If all target files pass all rules with zero violations, the task succeeds.
+   - **Condition (b1) Zero-Delta Quiescence**: If the fix produced no change on disk (`newHash == prevHash`), the loop halts and reports the issue for developer review.
+   - **Condition (b2) Cyclic Quiescence**: If the repository returns to a previously seen tree hash (`seenHashes.has(newHash)`), the loop detects an oscillating conflict and halts.
+   - **Condition (c) Budget Thresholds**: Halts if cumulative tokens, fix passes, or time limits are reached.
+6. Upon any change, the streaming audit client is automatically recycled, and the loop restarts traversal from the beginning, dynamically accommodating created, deleted, or decomposed files.
+
+#### Configuration Options
+
+The convergence loop thresholds can be customized in your project's `genie.yaml` under the `audit` stanza (or `coffee.audit`):
+
+```yaml
+audit:
+  maxFixPasses: 30       # Maximum number of automated fix attempts (default: 30)
+  tokenBudget: 500000    # Cumulative LLM token budget limit (default: 500,000)
+  turnWatermark: 25      # Recycles the warm audit stream after N clean turns (default: 25)
+  maxDuration: 900000    # Maximum execution duration in milliseconds (default: 15 minutes)
+```
 
 ## Other Resources
 

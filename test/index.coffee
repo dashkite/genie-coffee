@@ -7,10 +7,15 @@ import lintRulesTests from "./lint-rules"
 import lintFixesTests from "./lint-fixes"
 import rulesBehaviorsTests from "./rules-behaviors"
 import auditRulesTests from "./audit-rules"
-import auditFixesTests from "./audit-fixes"
 import reportAndCacheTests from "./report-and-cache"
 import rmRepoFileTests from "./rm-repo-file"
 import installAgentTests from "./install-agent"
+import repoStateTests from "./repo-state"
+import auditSessionTests from "./audit-session"
+import auditClientTests from "./audit-client"
+import auditCheckerTests from "./audit-checker"
+import auditFixerTests from "./audit-fixer"
+import auditOrchestratorTests from "./audit-orchestrator"
 
 do ->
 
@@ -26,12 +31,17 @@ do ->
     test "import", { targets: [ "#standard", "#lint" ] }, ->
       assert.equal typeof initializer, "function"
 
+    repoStateTests
+    auditSessionTests
+    auditClientTests
+    auditCheckerTests
+    auditFixerTests
+    auditOrchestratorTests
     lintRulesTests
     lintFixesTests
     rulesBehaviorsTests
     reportAndCacheTests
     auditRulesTests
-    auditFixesTests
     rmRepoFileTests
     installAgentTests
 

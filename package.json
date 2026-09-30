@@ -43,6 +43,7 @@
     "coffeescript": "^2.7.0"
   },
   "dependencies": {
+    "@dashkite/joy": "link:../joy",
     "@dashkite/masonry": "^0.21.0",
     "@dashkite/masonry-coffee": "link:../masonry-coffee",
     "@dashkite/masonry-targets": "^0.9.0",

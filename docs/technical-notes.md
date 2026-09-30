@@ -56,17 +56,31 @@ Instead of caching mere boolean success states, the caching combinator evaluates
 
 When a subsequent run evaluates an unmodified file, the combinator bypasses CPU-heavy execution (such as LLM generation or AST parsing) entirely, and seamlessly deserializes the cached output state back into the pipeline context. This mechanism enables downstream combinators (like `report` or `fix`) to perform their duties statelessly, oblivious to whether the data was freshly generated or loaded from the cache.
 
-### Semantic Audit Remediation (`audit:fix`)
+### State-Driven Convergence Loop (`audit:fix`)
 
 While deterministic syntactic violations are auto-fixed via regex patterns in `fix.coffee`, architectural guidelines and complex lint warnings (such as function arity `max-params`, function length, contract boundaries, abbreviation expansion, and combinator decomposition) require semantic reasoning to resolve.
 
-To ensure deterministic fixes are handled prior to invoking the language model, `coffee:audit:fix` declares `coffee:lint:fix` and `coffee:lint` as prerequisite dependencies. When invoked:
-1. `coffee:lint:fix` applies all regex substitutions across target files.
-2. `coffee:lint` re-evaluates the targets and refreshes the `.genie/coffee/lint` task cache with only the remaining unfixable lint violations (such as high function arity `max-params`).
-3. For each file, `auditFix` aggregates semantic audit issues (from `.genie/coffee/audit` or `checkSemanticRules`) with any remaining unfixable lint diagnostics. Files with zero violations are bypassed immediately.
-4. For each file with detected issues, it constructs an alignment prompt containing the serialized XML diagnostics and the raw source code.
-5. It invokes `agy` in non-interactive print mode (`--print`) with explicit output boundaries (`<fixed_code>`), instructing the model to rewrite the CoffeeScript source to resolve all violations while preserving functional contracts and adhering to DashKite formatting rules.
-6. The extracted compliant code overwrites the source file on disk, and the corresponding `.genie/coffee/audit` and `.genie/coffee/lint` cache markers are purged so subsequent verification passes re-evaluate the modified source.
+Earlier approaches attempted to batch all detected issues on a file into a single prompt. In practice, however, resolving one issue frequently invalidates line numbers, shifts AST coordinates, or refactors a single file into multiple decomposed files, leading to severe prompt-code drift across turns.
+
+To eliminate this fragility, `coffee:audit:fix` uses a **fixed-point convergence loop that treats the repository working tree as the authoritative state machine**:
+1. **Prerequisite Lint Fix**: Runs `coffee:lint:fix` to clear deterministic regex substitutions up front.
+2. **Authoritative Git Tree State Hashing**: Evaluates the repository state using `git write-tree` through a temporary, isolated `GIT_INDEX_FILE`. This captures all modified, created, and deleted files at near-zero latency while automatically honoring `.gitignore` rules and leaving the developer's working index completely untouched.
+3. **Just-In-Time Single-Issue Remediation**: Traverses discoverable target files and rules using a warm, persistent `agy` streaming client (`--input-format stream-json --output-format stream-json`). Upon encountering the first violation, it halts the audit pass and prompts the `audit-fix` agent strictly on that single issue.
+4. **Dynamic Re-globbing & Decomposition Handling**: If an agent decomposes `module.coffee` into `module.coffee` + `helper.coffee` or removes obsolete files via `npx rm-repo-file`, the loop computes a new repository state hash, recycles the warm audit stream, and restarts traversal from scratch over the freshly globbed target list.
+5. **Convergence Termination Conditions**:
+   - **(a) Clean Pass**: All target files pass all architectural rules with 0 violations.
+   - **(b1) Zero-Delta Quiescence**: The fix produced no disk modification (`newHash == prevHash`), halting safely and reporting the unresolvable issue to the console for developer review.
+   - **(b2) Cyclic Quiescence**: The repository returned to an earlier tree state (`seenHashes.has(newHash)`), detecting an oscillating conflict between rules and halting cleanly.
+   - **(c) Safety Budgets**: Halts if cumulative tokens (`tokenBudget`), fix passes (`maxFixPasses`), or elapsed duration (`maxDuration`) configured in `genie.yaml` under `audit:` are exceeded.
+
+#### Component Decomposition & Encapsulated State
+
+The audit and remediation system is structured into cleanly bounded components avoiding compound property names:
+* **`AuditOrchestrator` (`src/helpers/audit-orchestrator.coffee`)**: Controls the top-level convergence loop, tracking wall-clock duration (`maxDuration`), repository state hashes (`seen`, `state`), and maximum remediation passes (`maxFixPasses`).
+* **`AuditChecker` (`src/helpers/audit-checker.coffee`)**: Manages the domain search space ($\text{files} \times \text{rules}$). Evaluates code via `AuditClient` and provides `findViolation` (for single-issue short-circuiting) and `findAllViolations` (for comprehensive audits).
+* **`AuditClient` (`src/helpers/audit-client.coffee`)**: Long-lived client facade managing run-level `tokens`, `turns`, and `budget`. Manages ephemeral `AuditSession` instances and triggers recycling when session watermarks are crossed.
+* **`AuditSession` (`src/helpers/audit-session.coffee`)**: Encapsulates a single OS child process running `agy stream-json`. Owns the child process handle, NDJSON stream parser, and process-local `tokens` and `turns`.
+* **`AuditFixer` (`src/helpers/audit-fixer.coffee`)**: Encapsulates surgical remediation via `agy --agent audit-fix --mode accept-edits`, checking disk content after agent execution and applying safe code extraction fallback if necessary.
 
 ### Safe Headless Execution and Permission Management
 

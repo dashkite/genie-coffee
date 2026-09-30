@@ -1,0 +1,79 @@
+import assert from "@dashkite/assert"
+import { test } from "@dashkite/amen"
+import { AuditChecker } from "../src/helpers/audit-checker"
+
+export default test "Audit Checker Traversal & Violation Search", { targets: [ "#standard" ] }, [
+
+  test "findViolation short-circuits on the first detected violation", ->
+    mockFs =
+      existsSync: ( f ) -> true
+      readFileSync: ( f ) -> "content of #{ f }"
+
+    mockClient =
+      checkRule: ( content, file, rule ) ->
+        if file == "b.coffee" && rule.id == "rule-2"
+          Promise.resolve issues: [ { line: 10, message: "Violation in B" } ]
+        else
+          Promise.resolve issues: []
+
+    rules = [
+      { id: "rule-1", title: "Rule 1" }
+      { id: "rule-2", title: "Rule 2" }
+    ]
+
+    checker = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: rules
+
+    violation = await checker.findViolation [ "a.coffee", "b.coffee", "c.coffee" ]
+    assert violation?
+    assert.equal violation.file, "b.coffee"
+    assert.equal violation.rule.id, "rule-2"
+    assert.equal violation.issue.line, 10
+    assert.equal violation.issue.message, "Violation in B"
+
+  test "findViolation returns null when all files and rules are compliant", ->
+    mockFs =
+      existsSync: -> true
+      readFileSync: -> "clean code"
+
+    mockClient =
+      checkRule: -> Promise.resolve issues: []
+
+    checker = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: [ { id: "rule-1", title: "Rule 1" } ]
+
+    violation = await checker.findViolation [ "clean.coffee" ]
+    assert.equal violation, null
+
+  test "findAllViolations collects all violations across all files and rules", ->
+    mockFs =
+      existsSync: -> true
+      readFileSync: ( f ) -> "code #{ f }"
+
+    mockClient =
+      checkRule: ( content, file, rule ) ->
+        if rule.id == "rule-flag"
+          Promise.resolve issues: [ { line: 1, message: "Flagged #{ file }" } ]
+        else
+          Promise.resolve issues: []
+
+    rules = [
+      { id: "rule-pass", title: "Passing Rule" }
+      { id: "rule-flag", title: "Flagging Rule" }
+    ]
+
+    checker = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: rules
+
+    violations = await checker.findAllViolations [ "x.coffee", "y.coffee" ]
+    assert.equal violations.length, 2
+    assert.equal violations[ 0 ].file, "x.coffee"
+    assert.equal violations[ 1 ].file, "y.coffee"
+
+]

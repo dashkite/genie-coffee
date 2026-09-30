@@ -1,0 +1,283 @@
+import assert from "@dashkite/assert"
+import { test } from "@dashkite/amen"
+import { AuditOrchestrator } from "../src/helpers/audit-orchestrator"
+
+mockFs =
+  existsSync: -> true
+  readFileSync: -> "sample = 1"
+
+export default test "Audit Orchestrator Convergence & Quiescence", { targets: [ "#standard" ] }, [
+
+  test "terminates with clean-pass when no issues exist", ->
+    client =
+      checkRule: ( code, file, rule ) -> Promise.resolve issues: []
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 100
+      turns: 10
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/clean.coffee" ]
+
+    hashes = [ "hash000000000000000000000000000000000001" ]
+    getRepoStateHash = -> hashes[ 0 ]
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+    }, {
+      fs: mockFs
+      client: client
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-1", title: "Rule 1" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "clean-pass"
+    assert.equal summary.fixCount, 0
+    assert.equal summary.totalPasses, 1
+    assert.equal summary.tokens, 100
+    assert.equal summary.turns, 10
+
+  test "fixes single issue and reaches clean-pass on next iteration", ->
+    passCount = 0
+    client =
+      checkRule: ( code, file, rule ) ->
+        passCount++
+        if passCount == 1
+          Promise.resolve issues: [ { line: 1, message: "Violation" } ]
+        else
+          Promise.resolve issues: []
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 200
+      turns: 2
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/app.coffee" ]
+
+    hashes = [
+      "hash000000000000000000000000000000000001"
+      "hash000000000000000000000000000000000002"
+    ]
+    hashIndex = 0
+    getRepoStateHash = -> hashes[ hashIndex ]
+
+    runFixCount = 0
+    mockFixer =
+      fix: ->
+        runFixCount++
+        hashIndex = 1
+        Promise.resolve()
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+    }, {
+      fs: mockFs
+      client: client
+      fixer: mockFixer
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-1", title: "Rule 1" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "clean-pass"
+    assert.equal summary.fixCount, 1
+    assert.equal runFixCount, 1
+    assert.equal summary.totalPasses, 2
+
+  test "detects zero-delta quiescence when fix produces no change", ->
+    client =
+      checkRule: -> Promise.resolve issues: [ { line: 5, message: "Unfixable issue" } ]
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 50
+      turns: 1
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/stuck.coffee" ]
+
+    getRepoStateHash = -> "hash000000000000000000000000000000000001"
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+    }, {
+      fs: mockFs
+      client: client
+      fixer: fix: -> Promise.resolve()
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "stubborn-rule", title: "Stubborn Rule" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "quiescence-zero-delta"
+    assert.equal summary.fixCount, 1
+    assert summary.unresolvedIssue?
+    assert.equal summary.unresolvedIssue.file, "src/stuck.coffee"
+    assert.equal summary.unresolvedIssue.rule, "Stubborn Rule"
+
+  test "detects cyclic quiescence when repository returns to seen state", ->
+    client =
+      checkRule: -> Promise.resolve issues: [ { line: 1, message: "Oscillating issue" } ]
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 100
+      turns: 2
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/cycle.coffee" ]
+
+    hashes = [
+      "hash00000000000000000000000000000000000A"
+      "hash00000000000000000000000000000000000B"
+      "hash00000000000000000000000000000000000A"
+    ]
+    hashIndex = 0
+    getRepoStateHash = -> hashes[ hashIndex ]
+
+    mockFixer =
+      fix: ->
+        hashIndex++
+        Promise.resolve()
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+    }, {
+      fs: mockFs
+      client: client
+      fixer: mockFixer
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-a", title: "Rule A" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "quiescence-cycle"
+    assert.equal summary.fixCount, 2
+    assert summary.unresolvedIssue?
+
+  test "terminates when maximum fix passes threshold is exceeded", ->
+    client =
+      checkRule: -> Promise.resolve issues: [ { line: 1, message: "Infinite issue" } ]
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 50
+      turns: 1
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/infinite.coffee" ]
+
+    hashCounter = 0
+    getRepoStateHash = -> "hash_pass_#{ hashCounter }"
+
+    mockFixer =
+      fix: ->
+        hashCounter++
+        Promise.resolve()
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+      audit: maxFixPasses: 3
+    }, {
+      fs: mockFs
+      client: client
+      fixer: mockFixer
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-x", title: "Rule X" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "max-passes"
+    assert.equal summary.fixCount, 3
+
+  test "terminates when token budget threshold is exceeded", ->
+    client =
+      checkRule: -> Promise.resolve issues: [ { line: 1, message: "Issue" } ]
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 600000
+      turns: 5
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/expensive.coffee" ]
+
+    getRepoStateHash = -> "hash_exp"
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+      audit: tokenBudget: 500000
+    }, {
+      fs: mockFs
+      client: client
+      fixer: fix: -> Promise.resolve()
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-exp", title: "Rule Expensive" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "token-budget"
+    assert.equal summary.fixCount, 0
+
+  test "handles file decomposition and dynamically re-globs new files", ->
+    currentFiles = [ "src/monolith.coffee" ]
+    checkedFiles = []
+
+    mockPath =
+      glob: -> Promise.resolve [ currentFiles... ]
+
+    mockFsDynamic =
+      existsSync: ( f ) -> currentFiles.includes f
+      readFileSync: ( f ) -> "# content of #{ f }"
+
+    client =
+      checkRule: ( code, file, rule ) ->
+        checkedFiles.push file
+        if file == "src/monolith.coffee"
+          Promise.resolve issues: [ { line: 1, message: "Too large, split" } ]
+        else
+          Promise.resolve issues: []
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 100
+      turns: 2
+
+    hashes = [ "hash_before_split", "hash_after_split" ]
+    hashIndex = 0
+    getRepoStateHash = -> hashes[ hashIndex ]
+
+    mockFixer =
+      fix: ( f, r, i ) ->
+        hashIndex = 1
+        currentFiles = [ "src/part-a.coffee", "src/part-b.coffee" ]
+        Promise.resolve()
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+    }, {
+      fs: mockFsDynamic
+      client: client
+      fixer: mockFixer
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-decompose", title: "Single Responsibility" } ]
+    }
+
+    summary = await orchestrator.run()
+
+    assert.equal summary.exitReason, "clean-pass"
+    assert.equal summary.fixCount, 1
+    assert.equal ( checkedFiles.includes "src/monolith.coffee" ), true
+    assert.equal ( checkedFiles.includes "src/part-a.coffee" ), true
+    assert.equal ( checkedFiles.includes "src/part-b.coffee" ), true
+
+]

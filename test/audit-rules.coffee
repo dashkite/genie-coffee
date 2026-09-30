@@ -11,7 +11,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
         return null if ! database?
         database.find id
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert ( issues.some ( issue ) ->
       msg = issue.message.toLowerCase()
       ( msg.includes "defensive" ) || ( msg.includes "fail fast" ) || ( msg.includes "mask" )
@@ -27,7 +27,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
           else
             user
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert ( issues.some ( issue ) ->
       msg = issue.message.toLowerCase()
       ( msg.includes "combinator" ) || ( msg.includes "anonymous" ) || ( msg.includes "callback" ) || ( msg.includes "map" )
@@ -49,7 +49,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
         step11 = sendNotification step10
         step11
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert ( issues.some ( issue ) ->
       msg = issue.message.toLowerCase()
       ( msg.includes "length" ) || ( msg.includes "responsibility" ) || ( msg.includes "exceed" ) || ( msg.includes "10" ) || ( msg.includes "lines" )
@@ -61,7 +61,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
         el = getElement usr
         cb cfg, el
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert ( issues.some ( issue ) ->
       msg = issue.message.toLowerCase()
       ( msg.includes "abbreviation" ) || ( msg.includes "usr" ) || ( msg.includes "cfg" ) || ( msg.includes "cb" )
@@ -75,7 +75,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
         catch error
           null
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert ( issues.some ( issue ) ->
       msg = issue.message.toLowerCase()
       ( msg.includes "swallow" ) || ( msg.includes "exception" ) || ( msg.includes "error" ) || ( msg.includes "fallback" )
@@ -89,7 +89,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
         throw new Error "rate is required" if ! rate?
         subtotal * rate
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert ( issues.some ( issue ) ->
       msg = issue.message.toLowerCase()
       ( msg.includes "contract" ) || ( msg.includes "boundary" ) || ( msg.includes "internal" ) || ( msg.includes "defensive" )
@@ -102,7 +102,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
         for key in keys
           cache.delete key
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert ( issues.some ( issue ) ->
       msg = issue.message.toLowerCase()
       ( msg.includes "return" ) || ( msg.includes "comprehension" ) || ( msg.includes "void" ) || ( msg.includes "loop" )
@@ -113,7 +113,7 @@ export default test "Audit Rules Verification", { targets: [ "#audit" ] }, [
       calculateTotal = ( price, quantity ) ->
         price * quantity
     """
-    issues = await checkSemanticRules code
+    issues = await checkSemanticRules code, "source.coffee"
     assert.equal issues.length, 0
 
 ]

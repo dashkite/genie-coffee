@@ -58,8 +58,59 @@ Semantically evaluates the CoffeeScript source files against architectural DashK
 
 ### `coffee:audit:fix`
 
-Runs `coffee:lint:fix` and `coffee:lint` as prerequisites to clear and isolate unfixable lint violations, then evaluates CoffeeScript source files for remaining semantic audit and lint issues (such as high function arity `max-params`). Invokes the embedded language model via `agy --print` to refactor and remediate the source files in place. The refactoring prompt enforces in-memory static transformation with zero tool execution, completely eliminating the need for `--dangerously-skip-permissions`. This task is hooked into the standard `audit:fix` lifecycle task.
+Executes an autonomous, state-driven remediation convergence loop. Runs `coffee:lint:fix` as a prerequisite, then performs just-in-time single-rule audits via a warm `agy` stream client. Dispatches single-issue fixes via the `audit-fix` agent and tracks repository state using Git tree hashing (`git write-tree` via `GIT_INDEX_FILE`). Evaluates convergence against clean pass, quiescence (zero-delta and cyclic oscillation), and safety budget thresholds configured in `genie.yaml` under `audit:`. This task is hooked into the standard `audit:fix` lifecycle task.
 
 ### `coffee:audit:clean`
 
 Purges the internal semantic audit cache by deleting the `.genie/coffee/audit` directory.
+
+## Helper Components
+
+### `AuditOrchestrator`
+
+The top-level convergence loop controller managing repository state quiescence, wall-clock time, and remediation passes.
+
+$run: \emptyset \dashrightarrow summary$
+
+Executes the convergence loop by evaluating target files with `AuditChecker`, dispatching fixes to `AuditFixer`, and tracking repository state with `getRepoStateHash`.
+
+### `AuditChecker`
+
+Domain inspector evaluating source code against architectural rules using `AuditClient`.
+
+$findViolation: files \dashrightarrow violation \mid \emptyset$
+$findAllViolations: files \dashrightarrow [ violation ]$
+
+Traverses files and rules to find the first violation (for `audit:fix`) or all violations (for `audit`).
+
+### `AuditClient`
+
+Long-lived client facade managing run-level token budgets and session recycling.
+
+$evaluate: ( prompt, metadata ) \dashrightarrow result$
+$recycle: \emptyset \dashrightarrow \emptyset$
+
+Tracks run-level `tokens` and `turns`, spawning fresh `AuditSession` instances when watermark limits are reached.
+
+### `AuditSession`
+
+Encapsulates a single ephemeral OS child process running `agy` in `stream-json` print mode.
+
+$send: ( prompt, metadata ) \dashrightarrow result$
+$close: \emptyset \dashrightarrow \emptyset$
+
+Parses incoming NDJSON events and tracks process-local `tokens`, `turns`, and `duration`.
+
+### `AuditFixer`
+
+Executes surgical remediation of an issue using the autonomous `audit-fix` agent.
+
+$fix: ( filePath, rule, issue ) \dashrightarrow \emptyset$
+
+Constructs the remediation prompt, runs `agy --agent audit-fix --mode accept-edits`, and applies disk fallback if needed.
+
+### `getRepoStateHash`
+
+Computes a deterministic 40-character Git tree SHA representing all tracked, modified, untracked, and deleted files honoring `.gitignore`.
+
+$getRepoStateHash: cwd \to sha$

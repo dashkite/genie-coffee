@@ -5,7 +5,7 @@ import { sh, exists } from "./helpers"
 import lint from "./helpers/lint"
 import fix from "./helpers/fix"
 import audit from "./helpers/audit"
-import auditFix from "./helpers/audit-fix"
+import AuditOrchestrator from "./helpers/audit-orchestrator"
 import report from "./helpers/report"
 import Options from "./helpers/options"
 import installAgent from "./helpers/install-agent"
@@ -70,11 +70,10 @@ export default ( Genie ) ->
 
   Genie.on "audit:clean", "coffee:audit:clean"
 
-  Genie.define "coffee:audit:fix", [ "coffee:lint:fix", "coffee:lint" ], M.start [
-    T.glob targets
-    M.read
-    auditFix
-  ]
+  Genie.define "coffee:audit:fix", [ "coffee:lint:fix" ], ->
+    options = Options.get Genie
+    orchestrator = new AuditOrchestrator options
+    orchestrator.run()
 
   Genie.on "audit:fix", "coffee:audit:fix"
   

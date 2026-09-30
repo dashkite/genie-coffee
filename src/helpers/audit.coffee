@@ -4,6 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import chalk from "chalk"
 import { formatPretty as formatIssue } from "./report"
+import * as Benchmark from "@dashkite/joy/time"
 
 rulesFile = path.join __dirname, "audit-rules.yaml"
 rulesConfig = yaml.load fs.readFileSync rulesFile, "utf8"
@@ -42,9 +43,9 @@ parseAuditOutput = ( output, ruleCode ) ->
       message: match[ 2 ].trim()
   issues
 
-checkSemanticRule = ( input, filePath = "source.coffee", rule ) ->
+checkSemanticRule = ( input, filePath, rule ) ->
   if ! input?
-    return []
+    throw new Error "checkSemanticRule: no input provided"
 
   lines = input.split "\n"
   numberedLines = lines.map ( line, i ) -> "#{ i + 1 }: #{ line }"
@@ -53,9 +54,13 @@ checkSemanticRule = ( input, filePath = "source.coffee", rule ) ->
   prompt = buildAuditPrompt numberedCode, filePath, rule
 
   { stdout } = await execa "agy",
-    [ "--print", prompt ],
+    [
+      "--print", prompt
+      # "--output-format", "json"
+    ],
     env:
-      "GENIE_COFFEE_AUDIT": "true"
+      Object.assign {}, process.env,
+        "GENIE_COFFEE_AUDIT": "true"
 
   parseAuditOutput ( stdout?.trim() ? "" ), ruleCode
 
@@ -66,21 +71,17 @@ findRuleByDescriptor = ( selectedRule ) ->
   else
     selectedRule
 
-checkSemanticRules = ( input, filePath = "source.coffee", selectedRule = null ) ->
+checkSemanticRules = ( input, filePath ) ->
+
   if ! input?
-    return []
+    throw new Error "checkSemanticRules: no input provided"
 
-  if selectedRule?
-    targetRule = findRuleByDescriptor selectedRule
-    if targetRule?
-      return await checkSemanticRule input, filePath, targetRule
-    return []
+  if ! filePath?
+    throw new Error "checkSemanticRules: no filePath provided"
 
-  allIssues = []
-  for rule in rulesConfig
-    ruleIssues = await checkSemanticRule input, filePath, rule
-    allIssues.push ruleIssues...
-  allIssues
+  Promise.all do ->
+    for rule in rulesConfig
+      checkSemanticRule input, filePath, rule
 
 recordAuditIssue = ( context, issue, lines, sourcePath ) ->
   excerpt = lines[ issue.line - 1 ]?.trim()
@@ -108,19 +109,35 @@ audit = ( context ) ->
   context.cacheable.push "issues"
   lines = input.split "\n"
 
-  for rule in rulesConfig
+  console.log "for file: #{ source.path }"
+
+  _checkRule = ( rule, count = 0 ) ->
     try
+      console.log "checking rule: #{ rule.title }"
+      if count > 0
+        console.log "(try ##{ count })"
       issues = await checkSemanticRule input, source.path, rule
       for issue in issues
         recordAuditIssue context, issue, lines, source.path
     catch error
-      console.error chalk.red "Audit failed for #{ source.path } [#{ rule.title }]: #{ error.message }"
+      if ( /503|429/.test error.message ) && ( count < 5 )
+        _checkRule rule, ++count
+      else
+        console.error chalk.red "Audit failed for #{ source.path } [#{ rule.title }]: #{ error.message }"
 
+  { duration } = await Benchmark.measure "audit", ->
+    # Promise.all ( _checkRule rule for rule in rulesConfig )
+    for rule in rulesConfig
+      await _checkRule rule
+
+  console.log "#{ source.path } audited in #{ duration }ms"
   context
 
 export default audit
 export {
   audit
+  buildAuditPrompt
+  parseAuditOutput
   checkSemanticRule
   checkSemanticRules
   formatIssue
