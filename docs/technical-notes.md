@@ -80,33 +80,43 @@ The audit and remediation system is structured into cleanly bounded components a
 * **`AuditChecker` (`src/helpers/audit-checker.coffee`)**: Manages the domain search space ($\text{files} \times \text{rules}$). Evaluates code via `AuditClient` and provides `findViolation` (for single-issue short-circuiting) and `findAllViolations` (for comprehensive audits).
 * **`AuditClient` (`src/helpers/audit-client.coffee`)**: Long-lived client facade managing run-level `tokens`, `turns`, and `budget` (`max.tokens`). Manages ephemeral `AuditSession` instances and triggers recycling when session watermarks (`session.max.turns`, `session.max.tokens`) are crossed.
 * **`AuditSession` (`src/helpers/audit-session.coffee`)**: Encapsulates a single OS child process running `agy stream-json`. Owns the child process handle, NDJSON stream parser, and process-local `tokens` and `turns`.
-* **`AuditFixer` (`src/helpers/audit-fixer.coffee`)**: Encapsulates surgical remediation via `agy --agent audit-fix --mode accept-edits`, checking disk content after agent execution and applying safe code extraction fallback if necessary.
+* **`AuditFixer` (`src/helpers/audit-fixer.coffee`)**: Encapsulates surgical remediation via `agy --agent audit-fix --mode accept-edits --output-format json`, verifying disk content, applying fallback code extraction, extracting forensic error details from session transcripts when commands are denied, and tracking token usage.
 
-### Safe Headless Execution and Permission Management
+### Safe Headless Execution and Preemptive Tool Guardrails
 
 Both `coffee:audit` and `coffee:audit:fix` delegate generative reasoning to `agy`, the Antigravity CLI, running in non-interactive print mode (`agy --print`).
 
-#### The Problem with Permission Bypass Flags
+#### The Problem of Headless Command Denials and False Quiescence
 
-When `agy` is launched interactively in a terminal, it prompts the user whenever a tool requires permission (such as running shell commands via `run_command` or modifying files). However, in automated, headless contexts (such as CI runners, background task loops, or parent Node.js subprocesses via `execa`), there is no interactive TTY to solicit user approval. In such headless environments, any tool invocation requiring permission check fails immediately unless pre-approved.
+When `agy` is launched in automated, headless contexts (such as CI runners, background task loops, or parent Node.js subprocesses via `execa`), there is no interactive TTY to solicit user approval. In such environments, any tool invocation requiring an unapproved permission check fails immediately:
 
-Previously, `--dangerously-skip-permissions` was sometimes used to prevent headless processes from blocking. However, relying on `--dangerously-skip-permissions` introduces severe operational risks:
-- It disables all permission safeguards, allowing an autonomous agent to execute arbitrary shell commands or overwrite unintended files.
-- It masks prompt engineering defects where the agent is mistakenly instructed to perform multi-step workflows instead of a single, well-scoped transformation.
-
-#### Pure In-Memory Static Refactoring
-
-Analysis of the `coffee:audit` and `coffee:audit:fix` tasks revealed that **the embedded language model does not require any tool execution whatsoever**:
-- **Node handles all system interactions**: The Node runtime in `genie-coffee` orchestrates file discovery, reads source files from disk, performs AST parsing and composite source-map translation, manages cache markers, diffs output, and safely writes refactored code back to disk.
-- **The model performs pure text transformation**: In `coffee:audit`, the model takes source code and returns structured XML diagnostics. In `coffee:audit:fix`, the model takes source code plus XML diagnostics and returns compliant CoffeeScript within `<fixed_code>` tags.
-
-Earlier prompts inadvertently included workflow directives (such as *"resume your original plan and proceed with your intended workflow (e.g., running tests)"*), which prompted the model to invoke `run_command` to execute test suites or search utilities like `find`.
-
-By eliminating workflow continuation instructions and enforcing explicit negative constraints at both the prompt header and footer:
-```
-Do NOT call any tools or execute shell commands. Perform only in-memory static refactoring of the provided code.
-Output ONLY the complete updated CoffeeScript source code enclosed in <fixed_code> and </fixed_code> tags.
-Do NOT call any tools, run tests, or include conversational preamble, markdown backticks, or explanations outside the tags.
+```text
+permission check failed for unsandboxed "COMMAND": user denied permission to run command
 ```
 
-The language model operates strictly as a zero-tool text transformer. As a result, `agy --print` runs reliably and safely under standard default permissions without triggering permission prompts, completely eliminating the need for `--dangerously-skip-permissions`.
+When this occurs in `agy` under `--mode accept-edits --print`, Antigravity CLI halts the session and exits with status code `0`. Because `agy` exited `0`, `AuditFixer` saw no child process crash and no disk modification, causing `AuditOrchestrator` to compare Git hashes, detect no delta (`newHash == oldHash`), and misclassify the abort as "Zero-Delta Quiescence."
+
+#### The Preemptive Alternatives Matrix
+
+LLMs are goal-driven: if a sub-task arises (such as measuring line lengths, inspecting syntax, or testing a hypothesis) and no explicit, sanctioned pathway is specified, the model will inevitably fall back to native shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`, `rm`).
+
+To preempt these unapproved requests, both the `audit-fix` agent profile and the fix prompt provide a comprehensive mapping of intents to sanctioned tools:
+
+| Intent | Prohibited Shell Fallback | Mandatory Sanctioned Alternative |
+| :--- | :--- | :--- |
+| **Inspect Code & Line Lengths** | `node -e`, `python3 -c`, `head`, `tail`, `cat` | Use `view_file` (with StartLine/EndLine). Coordinates are already pre-computed. |
+| **Edit & Refactor Code** | `sed`, `awk`, inline shell scripts | Use `replace_file_content` or `write_to_file`. |
+| **Delete Superseded Files** | `rm`, `rm -rf`, `unlink` | Use `npx rm-repo-file <path>`. |
+| **Search Repository Code** | `find`, recursive `grep`, `locate` | Use `git grep "<term>"` or `view_file`. |
+| **Check Git Status & Diffs** | Bespoke diff scripts | Use `git status` or `git diff <file>`. |
+| **Verify Fix & Check Regressions** | Ad-hoc run scripts, node runners | Use `pnpm test`. |
+| **Audit & Lint Recursion** | `genie audit`, `genie lint` | Forbidden. Rely strictly on `pnpm test`. |
+
+#### Forensic Transcript Extraction and Transparent Reporting
+
+To ensure that unapproved tool attempts or sandbox denials never silently mask as quiescence:
+1. `AuditFixer` runs `agy` with `--output-format json`, capturing `conversation_id`, `denied_actions`, `response`, and `usage.total_tokens`.
+2. If `denied_actions` is non-empty, or if no disk modification occurred and no `<fixed_code>` was extracted, `AuditFixer` reads the session's `transcript.jsonl` from `~/.gemini/antigravity-cli/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`.
+3. It parses the exact denied command (e.g. `npx coffee -b -e '...'` or `python3 -c '...'`) and throws a detailed `Error`.
+4. `AuditOrchestrator` catches the error, logs the exact command attempted along with corrective guidance, and records `exitReason = "fix-error"`, providing complete operational visibility.
+

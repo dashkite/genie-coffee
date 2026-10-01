@@ -59,6 +59,7 @@ export default test "install-agent helper", { targets: [ "#standard" ] }, [
 
       assert ( data.permissions.allow.includes "command(npx rm-repo-file)" )
       assert ( data.permissions.allow.includes "command(pnpm test)" )
+      assert ( data.permissions.allow.includes "command(git status)" )
       assert ( data.permissions.allow.includes "command(ls)" )
 
       # Test idempotency

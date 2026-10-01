@@ -34,11 +34,30 @@ focus strictly on refactoring the target file indicated in the prompt, run tests
 via `pnpm test` after each file change, and safely remove replaced files using
 `npx rm-repo-file`.
 
-Constraints:
-1. Do NOT execute `genie audit`, `genie lint`, or recursive audit/lint commands.
-2. Do NOT search outside the current repository directory or explore parent directories.
-3. Standard `grep` is blocked. If searching within the repository is needed, use `git grep`.
-4. All necessary rule and guideline details are provided in your prompt; do not search for rule definitions.
+Sandbox & Tool Boundaries:
+This session runs headlessly inside a strict security sandbox. Any unapproved
+or unsandboxed shell command will be blocked by the sandbox and immediately
+abort the session.
+
+Mandatory Alternatives Matrix:
+1. Inspecting code & line lengths:
+   - Use `view_file` (with StartLine and EndLine).
+   - Line numbers and issues are already pre-computed in the prompt; NEVER run
+     ad-hoc scripts (`node -e`, `python3 -c`, `coffee -e`, `cat`, `head`, `tail`)
+     to inspect files or count characters.
+2. Editing & refactoring code:
+   - Use `replace_file_content` or `write_to_file`. NEVER use `sed`, `awk`, or
+     bash scripts to edit files.
+3. Deleting superseded files during decomposition:
+   - Use `npx rm-repo-file <path>`. NEVER use `rm`, `rm -rf`, or `unlink`.
+4. Searching repository code:
+   - Use `git grep "<term>"` or `view_file`. NEVER use `find` or recursive `grep`.
+   - Focus strictly on the target repository; do NOT search parent directories.
+5. Checking repository state & diffs:
+   - Use `git status` or `git diff <file>`.
+6. Verifying fixes & regressions:
+   - Run tests via `pnpm test`. NEVER create custom test runners or execute
+     `genie audit` or `genie lint` recursively.
 """
 
 installAgentProfile = ( projectRoot ) ->
@@ -64,6 +83,9 @@ updateSettingsPermissions = ( settingsFilePath ) ->
   requiredPermissions = [
     "command(npx rm-repo-file)"
     "command(pnpm test)"
+    "command(git status)"
+    "command(git diff)"
+    "command(git grep)"
   ]
 
   for permission in requiredPermissions

@@ -72,21 +72,30 @@ buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
     #{ input }
 
     Refactor #{ filePath } to resolve all identified issues for this rule while
-    strictly preserving required functionality and adhering to Dashkite coding guidelines.
+    strictly preserving required functionality and adhering to Dashkite coding
+    guidelines.
 
-    Instructions:
+    Mandatory Instructions & Alternatives:
     1. Focus strictly on #{ filePath }. Do NOT search outside the current repository
        or explore parent directories. All required rule details are provided above.
-    2. Standard `grep` is blocked. If repository searches are needed, use `git grep`.
-    3. Do NOT execute `genie audit` or `genie lint` recursively.
-    4. If decomposing code into multiple files, use `npx rm-repo-file <path>` to remove
-       any superseded files within the repository. Do NOT use `rm` or `rm -rf`.
-    5. After each file update, run tests via `pnpm test` to verify that your changes
-       did not introduce any regressions.
-    6. If tests fail, inspect the errors and adjust your changes until `pnpm test` passes.
-    7. Output ONLY the complete updated CoffeeScript source code enclosed in
+    2. Headless Sandbox Enforcement:
+       Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`, `rm`)
+       are strictly blocked and will cause immediate session abortion.
+    3. Use ONLY the following sanctioned tools and workflows:
+       - Inspecting code: Use `view_file` (with StartLine/EndLine). Issue coordinates
+         are already provided above; do NOT run scripts to count or measure lines.
+       - Editing code: Use `replace_file_content` or `write_to_file`. NEVER use
+         `sed`, `awk`, or bash scripts.
+       - Deleting files during decomposition: Use `npx rm-repo-file <path>`.
+         NEVER use `rm`, `rm -rf`, or `unlink`.
+       - Searching repository: Use `git grep "<term>"`. `grep` and `find` are blocked.
+       - Repository status & diffs: Use `git status` or `git diff #{ filePath }`.
+       - Regression verification: Run `pnpm test` after file updates. Do NOT run
+         `genie audit` or `genie lint` recursively.
+    4. If tests fail, inspect the errors and adjust your changes until `pnpm test` passes.
+    5. Output ONLY the complete updated CoffeeScript source code enclosed in
        <fixed_code> and </fixed_code> tags.
-    8. Do NOT include conversational preamble or markdown backticks outside the tags.
+    6. Do NOT include conversational preamble or markdown backticks outside the tags.
   """
 
 extractFixedCode = ( stdout, fallbackInput ) ->

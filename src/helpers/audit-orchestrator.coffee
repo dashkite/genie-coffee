@@ -116,6 +116,8 @@ class AuditOrchestrator
           issue: issue
           error: fixError.message
         console.error chalk.red "Agent fix failed for #{ file } [#{ ruleTitle }]#{ lineInfo }: #{ fixError.message }"
+        if ( fixError.message.includes "denied command" ) || ( fixError.message.includes "denied action" )
+          console.warn chalk.yellow "  Guidance: Preempt this action in prompt/profile or add permission in .gemini/settings.json."
         break
 
       newHash = @getRepoHash()
