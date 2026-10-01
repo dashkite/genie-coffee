@@ -90,8 +90,9 @@ class AuditOrchestrator
 
       targetFiles = await discoverTargetFiles @targets, @Path
 
-      onCheck = ( file, ruleTitle ) =>
-        console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file } (#{ @state.slice 0, 7 })"
+      onCheck = ( file, ruleTitle, rule, isCached ) =>
+        if ! isCached
+          console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file } (#{ @state.slice 0, 7 })"
 
       violation = await @checker.findViolation targetFiles, onCheck
 
@@ -100,20 +101,36 @@ class AuditOrchestrator
         console.log chalk.green "✔ Audit fix clean pass: All #{ targetFiles.length } files compliant with 0 violations."
         break
 
-      { file, rule, issue } = violation
-      @fixCount++
+      { file, rule, issues, issue } = violation
+      issueList = if Array.isArray issues
+        issues
+      else if issue?
+        [ issue ]
+      else
+        []
+
+      @fixCount += issueList.length
       ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
-      lineInfo = if issue.line? then " (line #{ issue.line })" else ""
-      console.log chalk.blue "Fixing [#{ ruleTitle }] in #{ file }#{ lineInfo }: #{ issue.message }"
+      lineInfo = if issueList.length == 1 && issueList[ 0 ].line?
+        " (line #{ issueList[ 0 ].line })"
+      else if issueList.length > 1
+        " (#{ issueList.length } issues)"
+      else
+        ""
+      msgSuffix = if issueList.length == 1
+        ": #{ issueList[ 0 ].message }"
+      else
+        ""
+      console.log chalk.blue "Fixing [#{ ruleTitle }] in #{ file }#{ lineInfo }#{ msgSuffix }"
 
       try
-        await @fixer.fix file, rule, issue
+        await @fixer.fix file, rule, issueList
       catch fixError
         exitReason = "fix-error"
         unresolvedIssue =
           file: file
           rule: ruleTitle
-          issue: issue
+          issue: issueList[ 0 ]
           error: fixError.message
         console.error chalk.red "Agent fix failed for #{ file } [#{ ruleTitle }]#{ lineInfo }: #{ fixError.message }"
         if ( fixError.message.includes "denied command" ) || ( fixError.message.includes "denied action" )
@@ -127,9 +144,9 @@ class AuditOrchestrator
         unresolvedIssue =
           file: file
           rule: ruleTitle
-          issue: issue
+          issue: issueList[ 0 ]
         console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta): Agent fix produced no changes on disk for #{ file } [#{ ruleTitle }]#{ lineInfo }."
-        console.warn chalk.yellow "  Remaining issue requires developer review: #{ issue.message }"
+        console.warn chalk.yellow "  Remaining issue requires developer review: #{ issueList[ 0 ]?.message }"
         break
 
       if @seen.has newHash
@@ -137,7 +154,7 @@ class AuditOrchestrator
         unresolvedIssue =
           file: file
           rule: ruleTitle
-          issue: issue
+          issue: issueList[ 0 ]
         console.warn chalk.yellow "⚠ Quiescence reached (Cycle Detected): Repository returned to previously seen state (#{ newHash.slice 0, 7 })."
         console.warn chalk.yellow "  Conflicting rules detected around #{ file } [#{ ruleTitle }]#{ lineInfo }."
         break

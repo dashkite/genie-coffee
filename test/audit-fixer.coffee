@@ -185,4 +185,38 @@ export default test "Audit Fixer Agent Invocation & Fallbacks", { targets: [ "#s
     assert ( errorThrown.message.includes "Fixer produced no changes" )
     assert ( errorThrown.message.includes "without breaking public API" )
 
+  test "batches multiple issues into prompt xml", ->
+    capturedPrompt = null
+    readCount = 0
+    mockExec = ( cmd, args, opts ) ->
+      printIdx = args.indexOf "--print"
+      capturedPrompt = args[ printIdx + 1 ]
+      Promise.resolve stdout: JSON.stringify {
+        status: "SUCCESS"
+        response: "<fixed_code>repaired</fixed_code>"
+      }
+
+    mockFs =
+      existsSync: -> true
+      readFileSync: ->
+        readCount++
+        if readCount == 1 then "original" else "repaired"
+      writeFileSync: -> null
+
+    fixer = new AuditFixer {},
+      exec: mockExec
+      fs: mockFs
+
+    rule = id: "function-length", title: "Function Length"
+    issues = [
+      { line: 10, message: "Func A too long" }
+      { line: 25, message: "Func B too long" }
+    ]
+
+    await fixer.fix "src/app.coffee", rule, issues
+    assert ( capturedPrompt.includes "line=\"10\"" )
+    assert ( capturedPrompt.includes "line=\"25\"" )
+    assert ( capturedPrompt.includes "Func A too long" )
+    assert ( capturedPrompt.includes "Func B too long" )
+
 ]

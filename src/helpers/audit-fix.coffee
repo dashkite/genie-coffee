@@ -76,23 +76,25 @@ buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
     guidelines.
 
     Mandatory Instructions & Alternatives:
-    1. Focus strictly on #{ filePath }. Do NOT search outside the current repository
-       or explore parent directories. All required rule details are provided above.
+    1. Surgical Refactoring Scope:
+       Focus strictly and exclusively on #{ filePath }.
+       Do NOT inspect commit history (`git log`).
+       Do NOT search unrelated files or other directories (`git grep`).
+       All required rule details and context are provided above.
     2. Headless Sandbox Enforcement:
        Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`, `rm`)
        are strictly blocked and will cause immediate session abortion.
     3. Use ONLY the following sanctioned tools and workflows:
        - Inspecting code: Use `view_file` (with StartLine/EndLine). Issue coordinates
          are already provided above; do NOT run scripts to count or measure lines.
-       - Editing code: Use `replace_file_content` or `write_to_file`. NEVER use
-         `sed`, `awk`, or bash scripts.
+       - Editing code: Apply edits directly to #{ filePath } using `replace_file_content`
+         or `write_to_file`. NEVER use `sed`, `awk`, or bash scripts.
        - Deleting files during decomposition: Use `npx rm-repo-file <path>`.
          NEVER use `rm`, `rm -rf`, or `unlink`.
-       - Searching repository: Use `git grep "<term>"`. `grep` and `find` are blocked.
-       - Repository status & diffs: Use `git status` or `git diff #{ filePath }`.
-       - Regression verification: Run `pnpm test` after file updates. Do NOT run
-         `genie audit` or `genie lint` recursively.
-    4. If tests fail, inspect the errors and adjust your changes until `pnpm test` passes.
+       - Status & diffs: Use `git status` or `git diff #{ filePath }`.
+       - Regression verification: Run `pnpm test` ONCE after making your edits to
+         confirm tests pass. Do NOT run `genie audit` or `genie lint` recursively.
+    4. If tests fail, inspect the errors, adjust your changes, and re-run `pnpm test`.
     5. Output ONLY the complete updated CoffeeScript source code enclosed in
        <fixed_code> and </fixed_code> tags.
     6. Do NOT include conversational preamble or markdown backticks outside the tags.

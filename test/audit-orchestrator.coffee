@@ -64,17 +64,23 @@ export default test "Audit Orchestrator Convergence & Quiescence", { targets: [ 
     hashIndex = 0
     getRepoStateHash = -> hashes[ hashIndex ]
 
+    fileContent = "unfixed = true"
+    mockFsLocal =
+      existsSync: -> true
+      readFileSync: -> fileContent
+
     runFixCount = 0
     mockFixer =
       fix: ->
         runFixCount++
         hashIndex = 1
+        fileContent = "fixed = true"
         Promise.resolve()
 
     orchestrator = new AuditOrchestrator {
       targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
     }, {
-      fs: mockFs
+      fs: mockFsLocal
       client: client
       fixer: mockFixer
       Path: mockPath

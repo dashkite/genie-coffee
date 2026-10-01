@@ -32,6 +32,64 @@ export default test "Audit Checker Traversal & Violation Search", { targets: [ "
     assert.equal violation.rule.id, "rule-2"
     assert.equal violation.issue.line, 10
     assert.equal violation.issue.message, "Violation in B"
+    assert.equal violation.issues.length, 1
+
+  test "findViolation returns all issues for the flagged rule in the file", ->
+    mockFs =
+      existsSync: -> true
+      readFileSync: -> "multiple issues content"
+
+    mockClient =
+      checkRule: ( content, file, rule ) ->
+        Promise.resolve issues: [
+          { line: 10, message: "Issue 1" }
+          { line: 20, message: "Issue 2" }
+          { line: 30, message: "Issue 3" }
+        ]
+
+    rules = [ { id: "rule-1", title: "Rule 1" } ]
+
+    checker = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: rules
+
+    violation = await checker.findViolation [ "multi.coffee" ]
+    assert.equal violation.issues.length, 3
+    assert.equal violation.issues[ 0 ].line, 10
+    assert.equal violation.issues[ 1 ].line, 20
+    assert.equal violation.issues[ 2 ].line, 30
+
+  test "caches audit results by content hash and rule id", ->
+    evalCount = 0
+    mockFs =
+      existsSync: -> true
+      readFileSync: -> "cached content"
+
+    mockClient =
+      checkRule: ( content, file, rule ) ->
+        evalCount++
+        Promise.resolve issues: []
+
+    rules = [ { id: "rule-1", title: "Rule 1" } ]
+
+    checker = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: rules
+
+    # First check: evaluates via client
+    await checker.findViolation [ "same.coffee" ]
+    assert.equal evalCount, 1
+
+    # Second check with identical content: hits cache
+    await checker.findViolation [ "same.coffee" ]
+    assert.equal evalCount, 1
+
+    # Third check with different content: re-evaluates
+    mockFs.readFileSync = -> "different content"
+    await checker.findViolation [ "same.coffee" ]
+    assert.equal evalCount, 2
 
   test "findViolation returns null when all files and rules are compliant", ->
     mockFs =

@@ -4,7 +4,7 @@ import os from "node:os"
 import execa from "execa"
 import chalk from "chalk"
 import {
-  formatIssueNode
+  buildIssuesXml
   buildAuditFixPrompt
   extractFixedCode
 } from "./audit-fix"
@@ -69,12 +69,12 @@ class AuditFixer
     @homedir = dependencies.homedir ? os.homedir()
     @tokens = 0
 
-  fix: ( filePath, rule, issue ) ->
+  fix: ( filePath, rule, issues ) ->
     attempt = 0
     while attempt < @retries
       attempt++
       try
-        return await @_executeFix filePath, rule, issue
+        return await @_executeFix filePath, rule, issues
       catch error
         if ( isTransientError error ) && ( attempt < @retries )
           backoffMs = Math.min 1000 * Math.pow( 2, attempt ), 10000
@@ -97,12 +97,21 @@ class AuditFixer
     catch error
       null
 
-  _executeFix: ( filePath, rule, issue ) ->
+  _executeFix: ( filePath, rule, issues ) ->
     fileContent = if @fs.existsSync filePath
       @fs.readFileSync filePath, "utf8"
     else
       ""
-    issuesXml = formatIssueNode issue, filePath
+    issueList = if Array.isArray issues
+      issues
+    else if issues?.issues?
+      issues.issues
+    else if issues?
+      [ issues ]
+    else
+      []
+
+    issuesXml = buildIssuesXml issueList, filePath
     prompt = buildAuditFixPrompt filePath, fileContent, rule, issuesXml
 
     result = await @exec "agy",

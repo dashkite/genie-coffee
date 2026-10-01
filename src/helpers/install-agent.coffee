@@ -34,6 +34,14 @@ focus strictly on refactoring the target file indicated in the prompt, run tests
 via `pnpm test` after each file change, and safely remove replaced files using
 `npx rm-repo-file`.
 
+Surgical Refactoring Focus:
+Focus strictly and exclusively on refactoring the target file indicated in
+the prompt. Do NOT search commit history (`git log`), do NOT grep other
+directories (`git grep`), and do NOT explore parent repositories.
+All needed rule details and coordinates are supplied in the prompt.
+Apply your edits directly using `replace_file_content` and run `pnpm test`
+once to verify.
+
 Sandbox & Tool Boundaries:
 This session runs headlessly inside a strict security sandbox. Any unapproved
 or unsandboxed shell command will be blocked by the sandbox and immediately
