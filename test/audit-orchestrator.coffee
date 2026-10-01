@@ -234,6 +234,41 @@ export default test "Audit Orchestrator Convergence & Quiescence", { targets: [ 
     assert.equal summary.exitReason, "token-budget"
     assert.equal summary.fixCount, 0
 
+  test "explicit override of single threshold ignores unspecified default caps", ->
+    client =
+      checkRule: -> Promise.resolve issues: [ { line: 1, message: "Issue" } ]
+      recycle: -> Promise.resolve()
+      close: -> Promise.resolve()
+      tokens: 900000 # exceeds default 500k, but should NOT terminate because only iterations is overridden
+      turns: 1
+
+    mockPath =
+      glob: -> Promise.resolve [ "src/override.coffee" ]
+
+    hashCounter = 0
+    getRepoStateHash = -> "hash_pass_#{ hashCounter }"
+
+    mockFixer =
+      fix: ->
+        hashCounter++
+        Promise.resolve()
+
+    orchestrator = new AuditOrchestrator {
+      targets: node: [ { glob: [ "src/**/*.coffee" ] } ]
+      audit: max: iterations: 2
+    }, {
+      fs: mockFs
+      client: client
+      fixer: mockFixer
+      Path: mockPath
+      getRepoStateHash: getRepoStateHash
+      rulesConfig: [ { id: "rule-o", title: "Rule O" } ]
+    }
+
+    summary = await orchestrator.run()
+    assert.equal summary.exitReason, "max-passes"
+    assert.equal summary.fixCount, 2
+
   test "handles file decomposition and dynamically re-globs new files", ->
     currentFiles = [ "src/monolith.coffee" ]
     checkedFiles = []

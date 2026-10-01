@@ -29,11 +29,16 @@ class AuditOrchestrator
     @options = options
     @targets = options.targets
     auditConfig = options.audit ? {}
+    hasCustomMax = auditConfig.max? && Object.keys( auditConfig.max ).length > 0
+    maxOpts = if hasCustomMax
+      iterations: auditConfig.max.iterations ? Infinity
+      tokens: auditConfig.max.tokens ? Infinity
+      duration: auditConfig.max.duration ? Infinity
+    else
+      defaults.audit.max
+
     @auditOpts =
-      max: {
-        defaults.audit.max...
-        ( auditConfig.max ? {} )...
-      }
+      max: maxOpts
       session:
         max: {
           defaults.audit.session.max...
