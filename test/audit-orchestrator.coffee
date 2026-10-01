@@ -1,6 +1,7 @@
 import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
 import { AuditOrchestrator } from "../src/helpers/audit-orchestrator"
+import Options from "../src/helpers/options"
 
 mockFs =
   existsSync: -> true
@@ -356,4 +357,20 @@ export default test "Audit Orchestrator Convergence & Quiescence", { targets: [ 
     assert.equal summary.unresolvedIssue.issue.line, 15
     assert.equal summary.unresolvedIssue.error, "API process crashed"
 
+  test "Options.get with custom duration sets budget to Infinity in AuditOrchestrator", ->
+    mockGenie =
+      get: ( key ) ->
+        if key == "coffee"
+          audit: max: duration: 14400000
+        else
+          null
+
+    options = Options.get mockGenie
+    orchestrator = new AuditOrchestrator options
+
+    assert.equal orchestrator.maxDuration, 14400000
+    assert.equal orchestrator.budget, Infinity
+    assert.equal orchestrator.maxPasses, Infinity
+
 ]
+

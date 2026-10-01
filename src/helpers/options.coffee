@@ -15,10 +15,7 @@ Options =
       options.targets = expand options.targets
     auditConfig = coffeeConfig.audit ? {}
     options.audit =
-      max: {
-        defaults.audit.max...
-        ( auditConfig.max ? {} )...
-      }
+      max: auditConfig.max
       session:
         max: {
           defaults.audit.session.max...

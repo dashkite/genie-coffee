@@ -61,9 +61,10 @@ class AuditSession
           if event.result.status == "ERROR"
             return reject new Error event.result.error ? "Unknown agy error"
 
-          tokens = event.result.usage.total_tokens
+          currentTokens = event.result.usage.total_tokens
+          deltaTokens = currentTokens - @tokens
           duration = event.result.duration_seconds
-          @tokens = tokens
+          @tokens = currentTokens
           @turns += 1
           @duration += duration
 
@@ -71,7 +72,7 @@ class AuditSession
             response: event.result.response.trim()
             usage: event.result.usage
             duration: duration
-            tokens: tokens
+            tokens: deltaTokens
 
   send: ( prompt, metadata = {} ) ->
     if ! prompt?

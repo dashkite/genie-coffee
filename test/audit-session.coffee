@@ -56,6 +56,7 @@ export default test "Audit Session Process Lifecycle & NDJSON", { targets: [ "#s
           total_tokens: 120
 
     session._handleEvent sampleResult2
+    assert.equal resolved.tokens, 45
     assert.equal session.turns, 2
     assert.equal session.tokens, 120
     assert.equal session.duration, 2.0
