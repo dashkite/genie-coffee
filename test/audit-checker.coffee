@@ -134,4 +134,73 @@ export default test "Audit Checker Traversal & Violation Search", { targets: [ "
     assert.equal violations[ 0 ].file, "x.coffee"
     assert.equal violations[ 1 ].file, "y.coffee"
 
+  test "evaluates rules with check.lint locally using AST without calling client", ->
+    clientCalled = false
+    mockClient =
+      checkRule: ->
+        clientCalled = true
+        Promise.resolve issues: []
+
+    mockFs =
+      existsSync: -> true
+      readFileSync: -> "longLine = \"" + ( "a".repeat 90 ) + "\""
+
+    rule =
+      id: "line-length"
+      title: "Line Length"
+      check:
+        lint: "line-length"
+
+    checker = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: [ rule ]
+      cachePath: null
+
+    violation = await checker.findViolation [ "long.coffee" ]
+    assert violation?
+    assert.equal violation.file, "long.coffee"
+    assert.equal violation.rule.id, "line-length"
+    assert.equal violation.issue.line, 1
+    assert.equal clientCalled, false
+
+  test "persists cache to disk and reloads on new checker instances", ->
+    storedFiles = {}
+    mockFs =
+      existsSync: ( p ) -> storedFiles[ p ] != undefined
+      readFileSync: ( p ) -> storedFiles[ p ] ? ""
+      writeFileSync: ( p, content ) -> storedFiles[ p ] = content
+      mkdirSync: -> null
+
+    evalCount = 0
+    mockClient =
+      checkRule: ->
+        evalCount++
+        Promise.resolve issues: []
+
+    rule = { id: "rule-1", title: "Rule 1" }
+    storedFiles[ "test.coffee" ] = "some code"
+
+    # Instance 1: evaluates and writes cache
+    checker1 = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: [ rule ]
+      cachePath: ".genie/coffee/audit/cache.json"
+
+    await checker1.findViolation [ "test.coffee" ]
+    assert.equal evalCount, 1
+    assert storedFiles[ ".genie/coffee/audit/cache.json" ]?
+
+    # Instance 2: reloads cache from mockFs, 0 client calls
+    checker2 = new AuditChecker {},
+      client: mockClient
+      fs: mockFs
+      rules: [ rule ]
+      cachePath: ".genie/coffee/audit/cache.json"
+
+    await checker2.findViolation [ "test.coffee" ]
+    assert.equal evalCount, 1
+
 ]
+

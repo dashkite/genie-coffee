@@ -1,7 +1,13 @@
 import fs from "node:fs"
+import path from "node:path"
 import crypto from "node:crypto"
+import yaml from "js-yaml"
 import { AuditClient } from "./audit-client"
 import { rulesConfig as defaultRulesConfig } from "./audit"
+import { evaluate } from "./rules"
+
+lintRulesFile = path.join __dirname, "lint-rules.yaml"
+defaultLintRules = yaml.load fs.readFileSync lintRulesFile, "utf8"
 
 computeContentHash = ( str ) ->
   crypto.createHash( "sha1" ).update( str ).digest "hex"
@@ -12,8 +18,61 @@ class AuditChecker
     @options = options
     @client = dependencies.client ? new AuditClient options
     @rules = dependencies.rulesConfig ? dependencies.rules ? defaultRulesConfig
+    @lintRules = dependencies.lintRules ? defaultLintRules
     @fs = dependencies.fs ? fs
+
+    @cachePath = if dependencies.cachePath != undefined
+      dependencies.cachePath
+    else if options.cachePath != undefined
+      options.cachePath
+    else
+      path.join process.cwd(), ".genie", "coffee", "audit", "cache.json"
+
     @cache = dependencies.cache ? new Map()
+    @loadCache()
+
+  loadCache: ->
+    return if ( @cache.size > 0 ) || ( ! @cachePath? )
+    if @fs.existsSync @cachePath
+      try
+        raw = @fs.readFileSync @cachePath, "utf8"
+        loaded = JSON.parse raw
+        for k, v of loaded
+          @cache.set k, v
+      catch
+        null
+
+  saveCache: ->
+    return if ! @cachePath?
+    try
+      dir = path.dirname @cachePath
+      if ! @fs.existsSync dir
+        @fs.mkdirSync? dir, recursive: true
+      obj = Object.fromEntries @cache.entries()
+      @fs.writeFileSync? @cachePath, JSON.stringify( obj, null, 2 ), "utf8"
+    catch
+      null
+
+  setCache: ( key, issues ) ->
+    @cache.set key, issues
+    @saveCache()
+
+  checkLintRule: ( content, filePath, rule ) ->
+    lintRuleId = rule.check.lint
+    lintRule = @lintRules.find ( r ) -> r.id == lintRuleId
+    return [] if ! lintRule?
+
+    ruleCode = rule.codes?[ 0 ] ? rule.id ? lintRuleId
+    context =
+      input: content
+      source:
+        path: filePath
+
+    matches = evaluate context, [ lintRule ]
+    for match in matches
+      line: match.line
+      code: ruleCode
+      message: match.message
 
   check: ( content, filePath, rule ) ->
     ruleId = rule.id ? rule.codes?[ 0 ] ? rule.title
@@ -23,9 +82,13 @@ class AuditChecker
     if @cache.has cacheKey
       return @cache.get cacheKey
 
-    result = await @client.checkRule content, filePath, rule
-    issues = result?.issues ? []
-    @cache.set cacheKey, issues
+    issues = if rule.check?.lint?
+      @checkLintRule content, filePath, rule
+    else
+      result = await @client.checkRule content, filePath, rule
+      result.issues ? []
+
+    @setCache cacheKey, issues
     issues
 
   findViolation: ( files, onCheck ) ->

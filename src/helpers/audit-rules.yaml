@@ -4,15 +4,26 @@
     Identify any defensive checks (like `return null if ! obj?` or `if !invoice then return 0`) 
     that mask logic errors or unexpected nil values instead of failing fast. Defensive programming 
     should only be used when a missing value is a valid, expected domain state.
+  fix:
+    prompt: >
+      Remove redundant defensive nil checks (e.g. `return null if ! obj?` or `if !invoice then return 0`).
+      Operate on contract trust for internal functions. If an argument is genuinely invalid at a public
+      boundary, fail fast with an explicit Error rather than returning fallback defaults.
 
 - id: "multiline-anonymous-combinator"
   title: "Complex Anonymous Combinator Callbacks"
   codes: [ "multiline-anonymous-combinator" ]
+  check:
+    lint: "multiline-anonymous-combinator"
   description: >
     Identify anonymous functions in combinators (.map, .filter, .reduce, .forEach, .find) or pipeline steps
     that span multiple lines, contain complex internal branching, or obscure readability. Allow concise 1-line
     callbacks placed at the end of expressions (e.g. `.map ( item ) -> item.id`), but recommend extracting
     multi-line or non-trivial callbacks into descriptive named helper functions.
+  fix:
+    prompt: >
+      Extract the multiline anonymous function into a descriptive, named helper function outside the combinator,
+      or compress it into a concise 1-line callback placed at the end of the expression.
 
 - id: "function-length"
   title: "Function Length and Single Responsibility"
@@ -21,12 +32,22 @@
     Flag functions exceeding 10 lines of code or handling multiple levels of abstraction. Functions should
     remain small (ideally 5–10 lines) and focused on a single responsibility. Recommend decomposing large
     functions into named helper functions or pipeline steps.
+  fix:
+    prompt: >
+      Decompose large functions into smaller, focused helper functions (ideally 5–10 lines).
+      Extract cohesive sub-tasks (such as path normalization, argument validation, or formatting)
+      into module-scoped helper functions with clear, descriptive names.
 
 - id: "no-arbitrary-abbreviations"
   title: "No Arbitrary Abbreviations"
   description: >
     Identify arbitrary variable or parameter abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
     and concatenated compound descriptors. Recommend fully spelled-out nouns scoped by namespace context.
+  fix:
+    prompt: >
+      Replace arbitrary abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
+      with fully spelled-out nouns (e.g. `user`, `element`, `callback`, `options`, `config`, `response`).
+      Avoid concatenated compound abbreviations; use clean namespaced identifiers.
 
 - id: "error-handling"
   title: "Error Handling and Exception Swallowing"
@@ -34,6 +55,11 @@
     Flag code throwing primitive strings instead of Error instances, or try/catch blocks that silently swallow
     exceptions or return fallback defaults (`null`, `false`, `{}`) instead of propagating, logging, or surfacing
     the failure.
+  fix:
+    prompt: >
+      Ensure all thrown values are Error instances rather than primitive strings. In try/catch blocks,
+      never silently swallow exceptions or return fallback defaults (`null`, `false`, `{}`) unless that
+      is an explicit requirement. Always propagate, log, or surface unexpected errors.
 
 - id: "contract-boundary-enforcement"
   title: "Contract-Based Boundary Enforcement"
@@ -41,40 +67,74 @@
     Ensure preconditions are strictly enforced at public external boundaries (CLI arguments, HTTP endpoints, file I/O)
     while internal pure functions and combinators assume and trust that upstream contracts are satisfied, avoiding
     redundant internal defensive checks.
+  fix:
+    prompt: >
+      Validate preconditions strictly at public entry points (CLI arguments, HTTP endpoints, file I/O).
+      Allow internal pure functions to assume upstream contract compliance without redundant defensive guards.
 
 - id: "interface-contract-returns"
   title: "Interface Contract Return Violations and Incidental Comprehensions"
   codes: [ "incidental-comprehension-return" ]
+  check:
+    lint: "incidental-comprehension-return"
   description: >
     Verify function return behavior adheres to interface contracts. Flag functions designed for void operations,
     side effects, or mutations that implicitly return internal values (e.g. Map/Set instances, cache write results,
     builder objects) instead of terminating with a bare `return` (returning undefined). Specifically flag functions
     ending with a `for` loop or comprehension without an explicit trailing `return` unless the contract explicitly
     mandates returning an Array.
+  fix:
+    prompt: >
+      In CoffeeScript, `for` loops automatically accumulate and return arrays. If a function is performing
+      mutations, side effects, or void operations, add an explicit trailing `return` (returning undefined)
+      so internal loop results or builder objects are not inadvertently leaked.
 
 - id: "postfix-return"
   title: "Structural Conditionals for Returns"
   codes: [ "postfix-return" ]
+  check:
+    lint: "postfix-return"
   description: >
     Identify postfix conditionals on return statements (`return x if condition` or `return null unless match?`).
     Always refactor postfix return statements into structural if/else blocks:
       if condition
         return x
     Never use postfix conditionals on return statements.
+  fix:
+    prompt: >
+      Refactor postfix return statements (`return x if condition` or `return null unless match?`)
+      into structural if/else blocks:
+        if condition
+          return x
+      Never use postfix conditionals on return statements.
 
 - id: "c-style-execution"
   title: "Function Invocation and Parentheses"
   codes: [ "c-style-execution" ]
+  check:
+    lint: "c-style-execution"
   description: >
     Identify C-style parenthesized function calls with arguments (e.g. `fn( arg )`, `calculate( 1, 2 )`, `obj.method( x )`).
     In Dashkite CoffeeScript, omit parentheses for simple argument lists (`fn arg`, `calculate 1, 2`, `obj.method x`),
     and use parentheses only to wrap complex sub-expressions passed as arguments (e.g. `foo ( bar baz ), true`).
     Never wrap simple argument lists in parentheses.
+  fix:
+    prompt: >
+      Omit parentheses for simple function argument lists (`fn arg`, `calculate 1, 2`, `obj.method x`).
+      Use parentheses only to wrap complex sub-expressions passed as arguments (e.g. `foo ( bar baz ), true`).
+      Never wrap simple argument lists in outer parentheses.
 
 - id: "line-length"
   title: "Line Length and Code Layout"
   codes: [ "line-length" ]
+  check:
+    lint: "line-length"
   description: >
     Identify lines exceeding 80 characters. Refactor long lines by decomposing complex expressions,
     wrapping argument lists cleanly across lines, or extracting descriptive intermediate variables
     or named helper functions to ensure every line remains within 80 characters.
+  fix:
+    prompt: >
+      In CoffeeScript, strings can be split across multiple lines because line breaks are automatically
+      converted into spaces during compilation. Long expressions can be wrapped cleanly across lines or
+      decomposed into intermediate variables with descriptive names. Never introduce abbreviations to shorten lines.

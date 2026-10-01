@@ -58,18 +58,18 @@ class AuditSession
           { resolve, reject } = @pendingTurn
           @pendingTurn = null
 
-          if event.result?.status == "ERROR"
+          if event.result.status == "ERROR"
             return reject new Error event.result.error ? "Unknown agy error"
 
-          tokens = event.result?.usage?.total_tokens ? 0
-          duration = event.result?.duration_seconds ? 0
-          @tokens += tokens
+          tokens = event.result.usage.total_tokens
+          duration = event.result.duration_seconds
+          @tokens = tokens
           @turns += 1
           @duration += duration
 
           resolve
-            response: event.result?.response?.trim() ? ""
-            usage: event.result?.usage
+            response: event.result.response.trim()
+            usage: event.result.usage
             duration: duration
             tokens: tokens
 

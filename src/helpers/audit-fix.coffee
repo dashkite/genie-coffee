@@ -56,6 +56,14 @@ groupIssuesByRule = ( issues ) ->
 buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
   ruleTitle = rule?.title ? "Code Quality Guidelines"
   ruleDesc = rule?.description?.trim() ? "Adhere to Dashkite coding standards."
+  remediationBlock = if rule?.fix?.prompt?
+    """
+
+    Remediation Guidance:
+    #{ rule.fix.prompt.trim() }
+    """
+  else
+    ""
 
   """
     [SYSTEM BACKGROUND ALIGNMENT]
@@ -65,7 +73,7 @@ buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
     #{ issuesXml }
 
     Guideline:
-    #{ ruleDesc }
+    #{ ruleDesc }#{ remediationBlock }
 
     Original CoffeeScript source:
 

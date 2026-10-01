@@ -39,6 +39,27 @@ export default test "Audit Session Process Lifecycle & NDJSON", { targets: [ "#s
     assert.equal session.tokens, 75
     assert.equal session.duration, 1.2
 
+    # Second turn with cumulative total_tokens
+    session.pendingTurn =
+      resolve: ( res ) -> resolved = res
+      reject: ( err ) -> throw err
+
+    sampleResult2 =
+      event: "result"
+      result:
+        status: "SUCCESS"
+        response: "[]"
+        duration_seconds: 0.8
+        usage:
+          input_tokens: 100
+          output_tokens: 20
+          total_tokens: 120
+
+    session._handleEvent sampleResult2
+    assert.equal session.turns, 2
+    assert.equal session.tokens, 120
+    assert.equal session.duration, 2.0
+
   test "rejects when result status is ERROR", ->
     session = new AuditSession
     rejectedError = null
