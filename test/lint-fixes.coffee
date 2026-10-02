@@ -27,7 +27,7 @@ export default test "Lint Fixes Automation", { targets: [ "#standard", "#lint" ]
     testFix "a isnt b", "a != b"
     
     # Preserves strings and comments
-    testFix 'text = "a and b or c is d"', 'text = "a and b or c is d"'
+    testFix "text = \"a and b or c is d\"", "text = \"a and b or c is d\""
     testFix "# comment with and, or, is", "# comment with and, or, is"
 
   test "forbidden-unless auto-fixes unless to if ! without space before identifier", ->

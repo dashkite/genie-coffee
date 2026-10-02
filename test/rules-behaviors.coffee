@@ -284,7 +284,7 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "#standard", "
     assert.equal r5.output, "if !a == b\n  return false"
 
     # Preserves strings containing interpolations and operators
-    snippet = 'throw new Error "Source URL not found in graph sources: #{sourceUrl}"'
+    snippet = "throw new Error \"Source URL not found in graph sources: \#{sourceUrl}\""
     r6 = fix { input: snippet }, rules
     assert.equal r6.output, snippet
 

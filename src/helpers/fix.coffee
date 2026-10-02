@@ -8,11 +8,10 @@ rulesConfig = yaml.load fs.readFileSync rulesFile, "utf8"
 
 fix = ( context ) ->
   { source, input } = context
-  return context unless input?
-  
+  return context if !input?
   activeCodes = null
   if source?.path?
-    cachePath = path.join ".genie/coffee", "lint", source.path
+    cachePath = path.join ".genie/coffee", "lint", "#{ source.path }.json"
     if fs.existsSync cachePath
       try
         data = JSON.parse fs.readFileSync cachePath, "utf8"
@@ -28,7 +27,7 @@ fix = ( context ) ->
     console.log "Fixed #{ source.path }"
     context.input = result.output
 
-    if cachePath? and fs.existsSync cachePath
+    if cachePath? && fs.existsSync cachePath
       try
         fs.writeFileSync cachePath, JSON.stringify( issues: result.issues ? [] ), "utf8"
       catch

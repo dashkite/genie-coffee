@@ -4,7 +4,6 @@ import T from "@dashkite/masonry-targets"
 import { sh, exists } from "./helpers"
 import lint from "./helpers/lint"
 import fix from "./helpers/fix"
-import audit from "./helpers/audit"
 import AuditOrchestrator from "./helpers/audit-orchestrator"
 import report from "./helpers/report"
 import Options from "./helpers/options"
@@ -15,7 +14,7 @@ import cached from "./helpers/cached"
 export default ( Genie ) ->
 
   { targets } = Options.get Genie
-  
+
   Genie.define "coffee:build", "coffee:clean", M.start [
     T.glob targets
     M.read
@@ -26,7 +25,7 @@ export default ( Genie ) ->
 
   # alias
   Genie.define "coffee", "coffee:build"
-  
+
   Genie.on "build", "coffee:build"
 
   Genie.define "coffee:clean", "clean"
@@ -40,28 +39,24 @@ export default ( Genie ) ->
     ]
     report
   ]
-  
+
   Genie.define "coffee:lint:clean", ->
     sh "rm -rf .genie/coffee/lint"
 
   Genie.on "lint:clean", "coffee:lint:clean"
-  
+
   Genie.define "coffee:lint:fix", M.start [
     T.glob targets
     M.read
     fix
   ]
-  
+
   Genie.on "lint:fix", "coffee:lint:fix"
 
-  Genie.define "coffee:audit", M.start [
-    T.glob targets
-    cached "audit", [
-      M.read
-      audit
-    ]
-    report
-  ]
+  Genie.define "coffee:audit", ->
+    options = Options.get Genie
+    orchestrator = new AuditOrchestrator { options..., fix: false }
+    orchestrator.run()
 
   Genie.on "audit", "coffee:audit"
 
@@ -76,7 +71,7 @@ export default ( Genie ) ->
     orchestrator.run()
 
   Genie.on "audit:fix", "coffee:audit:fix"
-  
+
   Genie.define "coffee:audit:agent:install", ->
     installAgent()
 

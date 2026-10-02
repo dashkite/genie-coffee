@@ -10,8 +10,8 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
     assert.equal violations.filter((v) -> v.code == "single-quotes").length, 1
 
     clean = checkCustomRules [
-      'name = "dashkite"'
-      'quoted = "don\'t worry"'
+      "name = \"dashkite\""
+      "quoted = \"don't worry\""
     ]
     assert.equal clean.filter((v) -> v.code == "single-quotes").length, 0
 
@@ -34,7 +34,7 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
       "island = 'tropical'" # word containing 'is'
       "notification = 1"   # word containing 'not'
       "history = true"      # word containing 'is'
-      'text = "and or not is isnt"' # inside string
+      "text = \"and or not is isnt\"" # inside string
       "# and or not is isnt"        # inside comment
     ]
     assert.equal clean.filter((v) -> v.code == "english-operators").length, 0
@@ -65,7 +65,7 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
       "calculate 1, 2"
       "foo ( bar baz ), true"
       "fn()"
-      'text = "fn( arg )"'
+      "text = \"fn( arg )\""
       "# fn( arg )"
     ]
     assert.equal clean.filter((v) -> v.code == "c-style-execution").length, 0
@@ -87,7 +87,7 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
     clean = checkCustomRules [
       "if !active"
       "value if !present"
-      'text = "do not touch unless in string"'
+      "text = \"do not touch unless in string\""
       "# unless in comment is okay"
     ]
     assert.equal clean.filter((v) -> v.code == "forbidden-unless").length, 0
@@ -173,5 +173,24 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
       "  return"
     ]
     assert.equal checkBlockRules(goodLoop).filter((v) -> v.code == "incidental-comprehension-return").length, 0
+
+  test "avoid-sync-fs triggers on synchronous filesystem calls and allows async/exemptions", ->
+    violations = checkCustomRules [
+      "data = fs.readFileSync \"foo.txt\""
+      "fs.writeFileSync \"bar.txt\", data"
+      "if fs.existsSync \"baz.txt\""
+      "  content = readFileSync \"test.txt\""
+    ]
+    assert.equal violations.filter((v) -> v.code == "avoid-sync-fs").length, 4
+
+    clean = checkCustomRules [
+      "import fs from \"node:fs/promises\""
+      "data = await fs.readFile \"foo.txt\""
+      "await fs.writeFile \"bar.txt\", data"
+      "await fs.access \"baz.txt\""
+      "# fs.readFileSync in comment"
+      "text = \"fs.readFileSync inside string\""
+    ]
+    assert.equal clean.filter((v) -> v.code == "avoid-sync-fs").length, 0
 
 ]

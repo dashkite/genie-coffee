@@ -1,5 +1,5 @@
 walkAST = ( node, visitor ) ->
-  return unless node?
+  return if !node?
   visitor node
   if node.children?
     for childName in node.children

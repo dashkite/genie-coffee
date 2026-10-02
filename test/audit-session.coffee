@@ -2,7 +2,7 @@ import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
 import { AuditSession } from "../src/helpers/audit-session"
 
-export default test "Audit Session Process Lifecycle & NDJSON", { targets: [ "#standard" ] }, [
+export default test "Audit Session Process Lifecycle & NDJSON", { targets: [ "#audit" ] }, [
 
   test "initializes with clean session state", ->
     session = new AuditSession

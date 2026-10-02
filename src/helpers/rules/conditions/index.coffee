@@ -8,6 +8,7 @@ import "./c-style-execution"
 import "./postfix-return"
 import "./negation-space"
 import "./forbidden-unless"
+import "./avoid-sync-fs"
 
 import { dictionary } from "./registry"
 

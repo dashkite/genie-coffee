@@ -2,7 +2,7 @@ import register from "./registry"
 import { walkAST } from "../ast"
 
 getTailExpressions = ( node ) ->
-  return [] unless node?
+  return [] if !node?
   name = node.constructor?.name
   if name == "Block"
     exprs = node.expressions ? []
@@ -35,7 +35,7 @@ getTailExpressions = ( node ) ->
 
 condition = ( context, params ) ->
   { ast, input } = context
-  return [] unless ast?
+  return [] if !ast?
 
   rawInput = input ? ""
   matches = []
@@ -46,7 +46,7 @@ condition = ( context, params ) ->
     seenNodes.add awaitNode
 
     loc = awaitNode.locationData
-    return unless loc?
+    return if !loc?
 
     operandLoc = awaitNode.first?.locationData
     start = loc.range?[ 0 ] ? 0
@@ -69,7 +69,7 @@ condition = ( context, params ) ->
     # 1. Explicit return await anywhere (including inside conditionals / blocks)
     if node.constructor?.name == "Return"
       expr = node.expression
-      if ( expr?.constructor?.name == "Await" ) or ( expr?.constructor?.name == "Op" and expr.operator == "await" )
+      if ( expr?.constructor?.name == "Await" ) || ( expr?.constructor?.name == "Op" && expr.operator == "await" )
         extractAwaitMatch expr
 
     # 2. Terminal implicit await in function body (including branches of trailing conditionals)
@@ -78,7 +78,7 @@ condition = ( context, params ) ->
       if exprs.length > 0
         tails = getTailExpressions exprs[ exprs.length - 1 ]
         for tail in tails
-          if ( tail?.constructor?.name == "Await" ) or ( tail?.constructor?.name == "Op" and tail.operator == "await" )
+          if ( tail?.constructor?.name == "Await" ) || ( tail?.constructor?.name == "Op" && tail.operator == "await" )
             extractAwaitMatch tail
 
   matches

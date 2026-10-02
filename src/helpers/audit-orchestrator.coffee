@@ -1,15 +1,16 @@
+import fs from "node:fs"
 import path from "node:path"
 import chalk from "chalk"
 import { Path } from "@dashkite/masonry-targets/helpers"
-import { getRepoStateHash as defaultGetRepoStateHash } from "./repo-state"
-import { AuditClient as DefaultAuditClient } from "./audit-client"
-import { AuditChecker as DefaultAuditChecker } from "./audit-checker"
-import { AuditFixer as DefaultAuditFixer } from "./audit-fixer"
-import defaults from "./defaults"
+import { getRepoStateHash } from "./repo-state"
+import { AuditClient } from "./audit-client"
+import { AuditChecker } from "./audit-checker"
+import { AuditFixer } from "./audit-fixer"
+import report from "./report"
 
 discoverTargetFiles = ( targets, PathHelper = Path ) ->
   paths = new Set()
-  return [] if ! targets?
+  return [] if !targets?
 
   for target, builds of targets
     for build in builds ? []
@@ -25,37 +26,14 @@ discoverTargetFiles = ( targets, PathHelper = Path ) ->
 
 class AuditOrchestrator
 
-  constructor: ( options = {}, dependencies = {} ) ->
-    @options = options
+  constructor: ( options = {}) ->
+    @options = options.audit
     @targets = options.targets
-    auditConfig = options.audit ? {}
-    hasCustomMax = auditConfig.max? && Object.keys( auditConfig.max ).length > 0
-    maxOpts = if hasCustomMax
-      iterations: auditConfig.max.iterations ? Infinity
-      tokens: auditConfig.max.tokens ? Infinity
-      duration: auditConfig.max.duration ? Infinity
-    else
-      defaults.audit.max
+    @fix = options.fix ? true
 
-    @auditOpts =
-      max: maxOpts
-      session:
-        max: {
-          defaults.audit.session.max...
-          ( auditConfig.session?.max ? {} )...
-        }
-
-    @maxPasses = @auditOpts.max.iterations
-    @maxDuration = @auditOpts.max.duration
-    @budget = @auditOpts.max.tokens
-
-    @getRepoHash = dependencies.getRepoStateHash ? defaultGetRepoStateHash
-    @Path = dependencies.Path ? Path
-
-    @client = dependencies.client ? new DefaultAuditClient @auditOpts
-    @checker = dependencies.checker ? new DefaultAuditChecker @auditOpts,
-      Object.assign {}, dependencies, client: @client
-    @fixer = dependencies.fixer ? new DefaultAuditFixer @auditOpts, dependencies
+    @client = new AuditClient @options
+    @checker = new AuditChecker @options
+    @fixer = new AuditFixer @options if @fix
 
     @seen = new Set()
     @state = null
@@ -63,9 +41,56 @@ class AuditOrchestrator
     @passCount = 0
     @startTime = 0
 
+  done: ->
+    (( Date.now() - @startTime ) >= @options.max.duration ) &&
+      ( @client.tokens >= @options.max.tokens ) &&
+      ( @fixCount >= @options.max.iterations )
+
   run: ->
+    if !@fix
+      targetFiles = await discoverTargetFiles @targets, Path
+
+      console.log chalk.cyan "Starting audit for #{ targetFiles.length } target file(s)..."
+
+      onCheck = ( file, ruleTitle, rule, isCached ) =>
+        if !isCached
+          console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file }"
+
+      violations = await @checker.findAllViolations targetFiles, onCheck
+      await @client.close()
+
+      if violations.length > 0
+        byFile = new Map()
+        for v in violations
+          byFile.set v.file, [] if !byFile.has v.file
+          content = fs.readFileSync v.file, "utf8"
+          lines = content.split "\n"
+          excerpt = if v.issue.line? then lines[ v.issue.line - 1 ]?.trim() else undefined
+          byFile.get( v.file ).push
+            task: "audit"
+            file: v.file
+            line: v.issue.line
+            column: v.issue.column ? 1
+            code: v.rule.codes?[ 0 ] ? v.rule.id ? v.rule.title
+            message: v.issue.message
+            severity: 1
+            isError: false
+            excerpt: excerpt
+
+        for [ file, issues ] from byFile
+          report { source: { path: file }, issues }
+
+        console.log chalk.yellow "Audit finished: #{ violations.length } violation(s) found across #{ targetFiles.length } file(s)."
+      else
+        console.log chalk.green "✔ Audit clean pass: All #{ targetFiles.length } files compliant with 0 violations."
+
+      return
+        clean: violations.length == 0
+        violations: violations
+        totalFiles: targetFiles.length
+
     @startTime = Date.now()
-    initialHash = @getRepoHash()
+    initialHash = getRepoStateHash()
     @state = initialHash
     @seen.add @state
 
@@ -76,32 +101,21 @@ class AuditOrchestrator
 
     loop
       @passCount++
-      elapsed = Date.now() - @startTime
 
-      if elapsed > @maxDuration
-        exitReason = "duration-limit"
-        console.warn chalk.yellow "⚠ Audit fix stopped: Duration limit (#{ Math.round @maxDuration / 1000 }s) exceeded."
+      if @done()
+        exitReason = "threshold-exceeded"
+        console.warn chalk.yellow "⚠ Audit fix stopped: Configured thresholds exceeded (duration, tokens, and passes)."
         break
 
-      if @client.tokens > @budget
-        exitReason = "token-budget"
-        console.warn chalk.yellow "⚠ Audit fix stopped: Token budget (#{ @budget } tokens) exceeded."
-        break
-
-      if @fixCount >= @maxPasses
-        exitReason = "max-passes"
-        console.warn chalk.yellow "⚠ Audit fix stopped: Maximum fix passes (#{ @maxPasses }) reached."
-        break
-
-      targetFiles = await discoverTargetFiles @targets, @Path
+      targetFiles = await discoverTargetFiles @targets, Path
 
       onCheck = ( file, ruleTitle, rule, isCached ) =>
-        if ! isCached
+        if !isCached
           console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file } (#{ @state.slice 0, 7 })"
 
       violation = await @checker.findViolation targetFiles, onCheck
 
-      if ! violation?
+      if !violation?
         exitReason = "clean-pass"
         console.log chalk.green "✔ Audit fix clean pass: All #{ targetFiles.length } files compliant with 0 violations."
         break
@@ -142,7 +156,7 @@ class AuditOrchestrator
           console.warn chalk.yellow "  Guidance: Preempt this action in prompt/profile or add permission in .gemini/settings.json."
         break
 
-      newHash = @getRepoHash()
+      newHash = getRepoStateHash()
 
       if newHash == @state
         exitReason = "quiescence-zero-delta"

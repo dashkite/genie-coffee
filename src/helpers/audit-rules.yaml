@@ -54,12 +54,14 @@
   description: >
     Flag code throwing primitive strings instead of Error instances, or try/catch blocks that silently swallow
     exceptions or return fallback defaults (`null`, `false`, `{}`) instead of propagating, logging, or surfacing
-    the failure.
+    the failure. Flag speculative keyword or substring matching on `error.message` (e.g. `msg.includes "temporary"`).
+    Base error handling and retry decisions on structured data (status codes, error codes, error types) rather than keyword fishing.
   fix:
     prompt: >
       Ensure all thrown values are Error instances rather than primitive strings. In try/catch blocks,
-      never silently swallow exceptions or return fallback defaults (`null`, `false`, `{}`) unless that
-      is an explicit requirement. Always propagate, log, or surface unexpected errors.
+      never silently swallow exceptions or return fallback defaults (`null`, `false`, `{}`) unless explicitly
+      mandated. For error inspection and classification, inspect structured error attributes (`error.code`,
+      `error.status`, `error.type`) rather than substring scraping on `error.message`.
 
 - id: "contract-boundary-enforcement"
   title: "Contract-Based Boundary Enforcement"
@@ -130,11 +132,52 @@
   check:
     lint: "line-length"
   description: >
-    Identify lines exceeding 80 characters. Refactor long lines by decomposing complex expressions,
-    wrapping argument lists cleanly across lines, or extracting descriptive intermediate variables
-    or named helper functions to ensure every line remains within 80 characters.
+    Identify lines exceeding 80 characters. Refactor long lines by wrapping double-quoted strings across
+    lines (which naturally compiles to spaces), decomposing expressions cleanly, or extracting cohesive
+    named helper functions, methods, or getters. Avoid the variable accumulation anti-pattern where expressions
+    are chopped into loose, throwaway temporary variables solely to satisfy line length.
   fix:
     prompt: >
-      In CoffeeScript, strings can be split across multiple lines because line breaks are automatically
-      converted into spaces during compilation. Long expressions can be wrapped cleanly across lines or
-      decomposed into intermediate variables with descriptive names. Never introduce abbreviations to shorten lines.
+      In CoffeeScript, double-quoted strings wrap naturally across lines because single line breaks compile
+      to spaces. Decompose long expressions cleanly or extract cohesive logic into named helper functions,
+      methods, or getters. Do NOT chop expressions into arbitrary throwaway variables solely to satisfy line length
+      (the variable accumulation anti-pattern). Never introduce abbreviations to shorten lines.
+
+- id: "avoid-sync-fs"
+  title: "Avoid Synchronous Filesystem Operations"
+  codes: [ "avoid-sync-fs" ]
+  check:
+    lint: "avoid-sync-fs"
+  description: >
+    Flag synchronous filesystem operations (`fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync`,
+    `fs.mkdirSync`, `fs.statSync`, etc.) in runtime, server, and library code. Synchronous I/O blocks
+    Node's event loop and degrades throughput. Synchronous operations are permitted only in command-line
+    interfaces (CLIs), offline build tools, or pre-event-loop migration scripts.
+  fix:
+    prompt: >
+      Replace synchronous filesystem calls (`fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync`, etc.)
+      with asynchronous `node:fs/promises` (`FS.readFile`, `FS.writeFile`, `FS.access`, etc.) and `await`.
+      Preserve synchronous operations only if the file is an offline CLI command or build script.
+
+- id: "composition-and-state"
+  title: "Prefer Point-Free or State-Reducing Composition"
+  description: >
+    Flag state accumulation across loose temporary variables (`part1 = ...`, `part2 = ...`, `result = part1 + part2`)
+    used solely to satisfy line-length constraints. Prefer point-free composition, state-reducing pipelines,
+    or narrative decomposition into cohesive helper functions, methods, or getters.
+  fix:
+    prompt: >
+      Avoid accumulating intermediate state across loose local variables. Use narrative decomposition
+      to extract cohesive sub-expressions into named helper functions, methods, or getters. For data
+      transformations, prefer point-free unary composition or pipelines threading a single state context accumulator.
+
+- id: "type-classes-and-dispatch"
+  title: "Type Classes and Generic Dispatch"
+  description: >
+    Flag ad-hoc objects and scattered ad-hoc property checks (`if x.foo && x.bar`). Group related structural
+    data into type classes (plain data objects defining structural shape without methods, akin to C++ structs)
+    and use `@dashkite/generic` for typed polymorphic dispatchers.
+  fix:
+    prompt: >
+      Encapsulate domain data shapes into type classes (struct-like plain data objects without methods).
+      Replace ad-hoc property checking with typed polymorphic dispatchers via `@dashkite/generic`.

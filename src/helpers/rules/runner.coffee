@@ -23,15 +23,15 @@ evaluate = ( context, rulesConfig ) ->
   issues = []
 
   for rule in rulesConfig
-    continue unless rule.condition?
+    continue if !rule.condition?
     
     conditionEntries = Object.entries rule.condition
     continue if conditionEntries.length == 0
     [ condName, condParams ] = conditionEntries[ 0 ]
 
     condFn = Conditions[ condName ]
-    unless condFn?
-      throw new Error "Unknown condition behavior '#{ condName }' in rule '#{ rule.id }'"
+    if !condFn?
+      throw new Error "Unknown condition behavior '#{ condName }" in rule "#{ rule.id }"""
 
     matches = condFn ctx, condParams
     for match in matches
@@ -106,15 +106,15 @@ fix = ( context, rulesConfig, activeCodes = null, maxPasses = 5 ) ->
 
     allEdits = []
     for issue in issues
-      continue unless issue.rule?.action?
+      continue if !issue.rule?.action?
       
       actionEntries = Object.entries issue.rule.action
       continue if actionEntries.length == 0
       [ actionName, actionParams ] = actionEntries[ 0 ]
 
       actionFn = Actions[ actionName ]
-      unless actionFn?
-        throw new Error "Unknown action behavior '#{ actionName }' in rule '#{ issue.rule.id }'"
+      if !actionFn?
+        throw new Error "Unknown action behavior '#{ actionName }" in rule "#{ issue.rule.id }"""
 
       edit = actionFn issue.match, actionParams, currentContext
       if edit?
@@ -124,7 +124,7 @@ fix = ( context, rulesConfig, activeCodes = null, maxPasses = 5 ) ->
     break if allEdits.length == 0
 
     result = resolveAndApplyEdits currentInput, allEdits, sourcePath
-    break unless result.changed
+    break if !result.changed
 
     anyChanged = true
     currentInput = result.output

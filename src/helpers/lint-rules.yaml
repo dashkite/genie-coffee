@@ -73,3 +73,10 @@
   severity: 2
   condition:
     incidental-comprehension-return: true
+
+- id: avoid-sync-fs
+  message: "Synchronous filesystem call. Use asynchronous 'node:fs/promises' with 'await' in runtime and library code."
+  severity: 1
+  condition:
+    avoid-sync-fs: true
+

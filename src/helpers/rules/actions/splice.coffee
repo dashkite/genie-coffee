@@ -1,18 +1,18 @@
 import register from "./registry"
 
 action = ( match, params, context ) ->
-  return null unless match?.range?
+  return null if !match?.range?
 
   replacement = null
   if typeof params == "string"
     replacement = params
-  else if typeof params == "object" and params?
+  else if typeof params == "object" && params?
     if params.text?
       replacement = params.text
-    else if match.value? and params[ match.value ]?
+    else if match.value? && params[ match.value ]?
       replacement = params[ match.value ]
 
-  return null unless replacement?
+  return null if !replacement?
 
   {
     range: match.range

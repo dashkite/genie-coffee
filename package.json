@@ -28,7 +28,8 @@
   },
   "scripts": {
     "build": "scripts/build",
-    "test": "scripts/test",
+    "test": "CI=true scripts/test",
+    "test:audit": "CI=true targets='#audit' scripts/test",
     "release": "genie release"
   },
   "devDependencies": {

@@ -3,39 +3,35 @@ import path from "node:path"
 import crypto from "node:crypto"
 import yaml from "js-yaml"
 import { AuditClient } from "./audit-client"
-import { rulesConfig as defaultRulesConfig } from "./audit"
+import { rulesConfig as auditRules } from "./audit"
 import { evaluate } from "./rules"
 
 lintRulesFile = path.join __dirname, "lint-rules.yaml"
-defaultLintRules = yaml.load fs.readFileSync lintRulesFile, "utf8"
+lintRules = yaml.load fs.readFileSync lintRulesFile, "utf8"
 
 computeContentHash = ( str ) ->
   crypto.createHash( "sha1" ).update( str ).digest "hex"
 
 class AuditChecker
 
-  constructor: ( options = {}, dependencies = {} ) ->
+  constructor: ( options = {}) ->
     @options = options
-    @client = dependencies.client ? new AuditClient options
-    @rules = dependencies.rulesConfig ? dependencies.rules ? defaultRulesConfig
-    @lintRules = dependencies.lintRules ? defaultLintRules
-    @fs = dependencies.fs ? fs
+    @client = new AuditClient options
+    @rules = auditRules
+    @lintRules = lintRules
 
-    @cachePath = if dependencies.cachePath != undefined
-      dependencies.cachePath
-    else if options.cachePath != undefined
-      options.cachePath
-    else
-      path.join process.cwd(), ".genie", "coffee", "audit", "cache.json"
+    @cachePath =
+      path.join process.cwd(),
+        ".genie", "coffee", "audit", "cache.json"
 
-    @cache = dependencies.cache ? new Map()
+    @cache = new Map()
     @loadCache()
 
   loadCache: ->
-    return if ( @cache.size > 0 ) || ( ! @cachePath? )
-    if @fs.existsSync @cachePath
+    return if ( @cache.size > 0 ) || ( !@cachePath? )
+    if fs.existsSync @cachePath
       try
-        raw = @fs.readFileSync @cachePath, "utf8"
+        raw = fs.readFileSync @cachePath, "utf8"
         loaded = JSON.parse raw
         for k, v of loaded
           @cache.set k, v
@@ -43,13 +39,13 @@ class AuditChecker
         null
 
   saveCache: ->
-    return if ! @cachePath?
+    return if !@cachePath?
     try
       dir = path.dirname @cachePath
-      if ! @fs.existsSync dir
-        @fs.mkdirSync? dir, recursive: true
+      if !fs.existsSync dir
+        fs.mkdirSync? dir, recursive: true
       obj = Object.fromEntries @cache.entries()
-      @fs.writeFileSync? @cachePath, JSON.stringify( obj, null, 2 ), "utf8"
+      fs.writeFileSync? @cachePath, JSON.stringify( obj, null, 2 ), "utf8"
     catch
       null
 
@@ -60,7 +56,7 @@ class AuditChecker
   checkLintRule: ( content, filePath, rule ) ->
     lintRuleId = rule.check.lint
     lintRule = @lintRules.find ( r ) -> r.id == lintRuleId
-    return [] if ! lintRule?
+    return [] if !lintRule?
 
     ruleCode = rule.codes?[ 0 ] ? rule.id ? lintRuleId
     context =
@@ -93,8 +89,8 @@ class AuditChecker
 
   findViolation: ( files, onCheck ) ->
     for filePath in files
-      continue if ! @fs.existsSync filePath
-      content = @fs.readFileSync filePath, "utf8"
+      continue if !fs.existsSync filePath
+      content = fs.readFileSync filePath, "utf8"
       contentHash = computeContentHash content
       for rule in @rules
         ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
@@ -114,8 +110,8 @@ class AuditChecker
   findAllViolations: ( files, onCheck ) ->
     violations = []
     for filePath in files
-      continue if ! @fs.existsSync filePath
-      content = @fs.readFileSync filePath, "utf8"
+      continue if !fs.existsSync filePath
+      content = fs.readFileSync filePath, "utf8"
       contentHash = computeContentHash content
       for rule in @rules
         ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]

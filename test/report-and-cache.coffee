@@ -12,7 +12,7 @@ import { rulesConfig } from "../src/helpers/audit"
 export default test "Report and Cache Dynamic Formatting", { targets: [ "#standard", "#lint" ] }, [
 
   test "escapeXml properly escapes &, <, and >", ->
-    escaped = escapeXml 'a < b && c > d'
+    escaped = escapeXml "a < b && c > d"
     assert.equal escaped, "a &lt; b &amp;&amp; c &gt; d"
 
   test "formatXml emits structured XML issue nodes", ->
@@ -27,10 +27,10 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
       isError: false
       excerpt: "x = 'single'"
 
-    assert.equal (xml.includes '<issue task="lint" file="src/sample.coffee" line="42" column="5" code="single-quotes" severity="warn">'), true
-    assert.equal (xml.includes '<code>x = \'single\'</code>'), true
-    assert.equal (xml.includes '<message>Single quotes used. Use double quotes exclusively.</message>'), true
-    assert.equal (xml.includes '</issue>'), true
+    assert.equal (xml.includes "<issue task=\"lint\" file=\"src/sample.coffee\" line=\"42\" column=\"5\" code=\"single-quotes\" severity=\"warn\">"), true
+    assert.equal (xml.includes "<code>x = 'single'</code>"), true
+    assert.equal (xml.includes "<message>Single quotes used. Use double quotes exclusively.</message>"), true
+    assert.equal (xml.includes "</issue>"), true
 
   test "formatXml emits error severity when isError or severity is 2", ->
     xml = formatXml
@@ -41,7 +41,7 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
       severity: 2
       isError: true
 
-    assert.equal (xml.includes 'severity="error"'), true
+    assert.equal (xml.includes "severity=\"error\""), true
 
   test "formatPretty formats human-readable glyphs and locations", ->
     pretty = formatPretty
@@ -112,7 +112,7 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
 
       assert.equal logged.length, 1
       assert.equal (logged[ 0 ].startsWith "<issue"), true
-      assert.equal (logged[ 0 ].includes '<message>Single quotes used. Use double quotes exclusively.</message>'), true
+      assert.equal (logged[ 0 ].includes "<message>Single quotes used. Use double quotes exclusively.</message>"), true
     finally
       if originalCI? then process.env.CI = originalCI else delete process.env.CI
       if originalTerm? then process.env.TERM = originalTerm else delete process.env.TERM
@@ -164,7 +164,7 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
     tempDir = await fs.mkdtemp path.join os.tmpdir(), "genie-cache-test-"
     relSourcePath = "cache-sample.coffee"
     fullSourcePath = path.join tempDir, relSourcePath
-    cacheFilePath = path.join ".genie/coffee/test-cache", relSourcePath
+    cacheFilePath = path.join ".genie/coffee/test-cache", "#{ relSourcePath }.json"
 
     try
       sampleCode = "name = 'test-single'\n"

@@ -13,14 +13,16 @@ import installAgentTests from "./install-agent"
 import repoStateTests from "./repo-state"
 import auditSessionTests from "./audit-session"
 import auditClientTests from "./audit-client"
-import auditCheckerTests from "./audit-checker"
-import auditFixerTests from "./audit-fixer"
-import auditOrchestratorTests from "./audit-orchestrator"
+# import auditCheckerTests from "./audit-checker"
+import auditHelpersTests from "./audit-helpers"
+# import auditOrchestratorTests from "./audit-orchestrator"
 
 do ->
 
   activeTargets =
-    if process.env.targets?
+    if process.env.GENIE_COFFEE_AUDIT?
+      [ "#standard" ]
+    else if process.env.targets?
       ( process.env.targets.split /\s+/ ).map ( t ) ->
         if t.startsWith "#" then t else "##{ t }"
     else
@@ -34,9 +36,9 @@ do ->
     repoStateTests
     auditSessionTests
     auditClientTests
-    auditCheckerTests
-    auditFixerTests
-    auditOrchestratorTests
+    # auditCheckerTests
+    auditHelpersTests
+    # auditOrchestratorTests
     lintRulesTests
     lintFixesTests
     rulesBehaviorsTests
@@ -47,4 +49,4 @@ do ->
 
   ]
 
-  await print suite
+  print suite

@@ -3,14 +3,14 @@ import { getRaw, consumeTrailingWhitespace } from "../tokens"
 
 condition = ( context, params ) ->
   { input, tokens } = context
-  return [] unless tokens? and tokens.length > 0
+  return [] if !tokens? && tokens.length > 0
 
   matches = []
   rawInput = input ? ""
 
   for token, index in tokens
     loc = token[ 2 ]
-    continue unless loc?
+    continue if !loc?
 
     if token[ 0 ] in [ "IF", "POST_IF" ]
       raw = getRaw rawInput, token

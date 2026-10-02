@@ -6,14 +6,14 @@ operatorTypes = new Set [ "LOGIC", "COMPARE", "UNARY", "UNARY_MATH", "&&", "||" 
 
 condition = ( context, params ) ->
   { input, tokens } = context
-  return [] unless tokens? and tokens.length > 0
+  return [] if !tokens? && tokens.length > 0
 
   matches = []
   rawInput = input ? ""
 
   for token, index in tokens
     loc = token[ 2 ]
-    continue unless loc?
+    continue if !loc?
 
     if operatorTypes.has token[ 0 ]
       raw = getRaw rawInput, token

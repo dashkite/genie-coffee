@@ -63,7 +63,7 @@ sourceMapRegex = /(?:\/\/[#@]|\/\*[#@])\s*sourceMappingURL=data:application\/jso
 
 extractSourceMap = ( code ) ->
   match = code?.match sourceMapRegex
-  return null unless match?
+  return null if !match?
   try
     json = Buffer.from(match[1], "base64").toString "utf8"
     new SourceMap JSON.parse json
@@ -71,17 +71,17 @@ extractSourceMap = ( code ) ->
     null
 
 transpose = ( message, sourceMap ) ->
-  return message unless sourceMap?
+  return message if !sourceMap?
   entry = sourceMap.findEntry message.line - 1, message.column - 1
-  if entry?.originalLine? and entry?.originalColumn?
+  if entry?.originalLine? && entry?.originalColumn?
     line = entry.originalLine + 1
     column = entry.originalColumn + 1
   else
     { line, column } = message
 
-  if message.endLine? and message.endColumn?
+  if message.endLine? && message.endColumn?
     endEntry = sourceMap.findEntry message.endLine - 1, message.endColumn - 1
-    if endEntry?.originalLine? and endEntry?.originalColumn?
+    if endEntry?.originalLine? && endEntry?.originalColumn?
       endLine = endEntry.originalLine + 1
       endColumn = endEntry.originalColumn + 1
 

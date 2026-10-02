@@ -11,14 +11,17 @@ rulesConfig = yaml.load fs.readFileSync rulesFile, "utf8"
 
 buildAuditPrompt = ( numberedCode, filePath, rule ) ->
   ruleCode = rule.codes?[ 0 ] ? rule.id ? rule.title
+  guidanceBlock = if rule.fix?.prompt?
+    "\n    Remediation Criteria & Guidance:\n    #{ rule.fix.prompt.trim() }\n"
+  else
+    ""
   """
     You are an expert CoffeeScript code auditor reviewing semantic rules.
     Review the following code:
     #{ numberedCode }
 
     Check the code strictly for violations of the following semantic rule:
-    - #{ rule.title }: #{ rule.description?.trim() }
-
+    - #{ rule.title }: #{ rule.description?.trim() }#{ guidanceBlock }
     Do NOT use any tools. Perform only static analysis of the code provided above.
 
     If you find any violations, you MUST output a JSON array of issue objects:
@@ -35,7 +38,7 @@ buildAuditPrompt = ( numberedCode, filePath, rule ) ->
 
 parseAuditOutput = ( output, ruleCode ) ->
   trimmed = output?.trim() ? ""
-  return [] if ( ! trimmed ) || ( trimmed == "[]" ) || ( trimmed == "<!-- OK -->" )
+  return [] if ( !trimmed ) || ( trimmed == "[]" ) || ( trimmed == "<!-- OK -->" )
 
   cleanOutput = trimmed
   fenceMatch = trimmed.match /```(?:json)?\n?([\s\S]*?)```/
@@ -59,7 +62,7 @@ parseAuditOutput = ( output, ruleCode ) ->
   jsonStr = cleanOutput.slice start, end + 1
   try
     parsed = JSON.parse jsonStr
-    return [] if ! Array.isArray parsed
+    return [] if !Array.isArray parsed
     for item in parsed
       line = if typeof item.line == "number"
         item.line
@@ -75,7 +78,7 @@ parseAuditOutput = ( output, ruleCode ) ->
     []
 
 checkSemanticRule = ( input, filePath, rule ) ->
-  if ! input?
+  if !input?
     throw new Error "checkSemanticRule: no input provided"
 
   lines = input.split "\n"
@@ -104,10 +107,10 @@ findRuleByDescriptor = ( selectedRule ) ->
 
 checkSemanticRules = ( input, filePath ) ->
 
-  if ! input?
+  if !input?
     throw new Error "checkSemanticRules: no input provided"
 
-  if ! filePath?
+  if !filePath?
     throw new Error "checkSemanticRules: no filePath provided"
 
   Promise.all do ->
@@ -132,7 +135,7 @@ audit = ( context ) ->
     console.warn "Genie Coffee: Audit invoked recursively"
     return context
   { source, input } = context
-  if ! input?
+  if !input?
     return context
 
   context.issues ?= []

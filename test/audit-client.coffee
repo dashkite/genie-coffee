@@ -15,7 +15,7 @@ class MockSession
     @tokens += 50
     Promise.resolve
       response: """
-        <issue task="audit" file="user.coffee" line="2" code="#{ metadata.ruleCode ? 'test' }" severity="warn">
+        <issue task="audit" file="user.coffee" line="2" code="#{ metadata.ruleCode ? "test" }" severity="warn">
           <message>Violation</message>
         </issue>
       """
@@ -37,7 +37,7 @@ class HeavyMockSession extends MockSession
       usage: total_tokens: 600
       duration: 0.2
 
-export default test "Audit Client Streaming & Recycling", { targets: [ "#standard" ] }, [
+export default test "Audit Client Streaming & Recycling", { targets: [ "#audit" ] }, [
 
   test "initializes with configurable watermarks and budget", ->
     client = new AuditClient

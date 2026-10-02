@@ -17,7 +17,7 @@ class AuditClient
     @tokens = 0
 
   evaluate: ( prompt, metadata = {} ) ->
-    if ! @session?
+    if !@session?
       @session = new @SessionClass agent: @agent
       @session.start()
 
@@ -33,11 +33,11 @@ class AuditClient
     res
 
   checkRule: ( input, filePath, rule ) ->
-    if ! input?
+    if !input?
       throw new Error "AuditClient.checkRule: no input provided"
-    if ! filePath?
+    if !filePath?
       throw new Error "AuditClient.checkRule: no filePath provided"
-    if ! rule?
+    if !rule?
       throw new Error "AuditClient.checkRule: no rule provided"
 
     lines = input.split "\n"
@@ -56,13 +56,13 @@ class AuditClient
     duration: res.duration
 
   recycle: ->
-    return Promise.resolve() if ! @session?
+    return Promise.resolve() if !@session?
     sessionToClose = @session
     @session = null
-    await sessionToClose.close()
+    sessionToClose.close()
 
   close: ->
-    await @recycle()
+    @recycle()
 
 export {
   AuditClient

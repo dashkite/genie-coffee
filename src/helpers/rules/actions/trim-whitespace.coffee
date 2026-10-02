@@ -1,7 +1,7 @@
 import register from "./registry"
 
 action = ( match, params, context ) ->
-  return null unless match?.range?
+  return null if !match?.range?
 
   {
     range: match.range

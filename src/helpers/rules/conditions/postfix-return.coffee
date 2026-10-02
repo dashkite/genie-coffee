@@ -2,14 +2,14 @@ import register from "./registry"
 
 condition = ( context, params ) ->
   { input, tokens } = context
-  return [] unless tokens? and tokens.length > 0
+  return [] if !tokens? && tokens.length > 0
 
   matches = []
   rawInput = input ? ""
 
   for token, index in tokens
     loc = token[ 2 ]
-    continue unless loc?
+    continue if !loc?
 
     if token[ 0 ] == "RETURN"
       j = index + 1

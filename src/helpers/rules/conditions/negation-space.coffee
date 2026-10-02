@@ -2,19 +2,19 @@ import register from "./registry"
 
 condition = ( context, params ) ->
   { input, tokens } = context
-  return [] unless tokens? and tokens.length > 0
+  return [] if !tokens? && tokens.length > 0
 
   matches = []
   rawInput = input ? ""
 
   for token, index in tokens
     loc = token[ 2 ]
-    continue unless loc?
+    continue if !loc?
 
-    isUnaryNot = ( token[ 0 ] in [ "UNARY", "UNARY_MATH" ] ) and ( token[ 1 ] == "!" )
-    if isUnaryNot and token.spaced
+    isUnaryNot = ( token[ 0 ] in [ "UNARY", "UNARY_MATH" ] ) && ( token[ 1 ] == "!" )
+    if isUnaryNot && token.spaced
       nextTok = tokens[ index + 1 ]
-      if nextTok? and nextTok[ 0 ] != "TERMINATOR" and nextTok[ 0 ] != "CALL_START"
+      if nextTok? && nextTok[ 0 ] != "TERMINATOR" && nextTok[ 0 ] != "CALL_START"
         spaceRange = [ loc.range[ 1 ], nextTok[ 2 ].range[ 0 ] ]
         matches.push
           line: loc.first_line + 1

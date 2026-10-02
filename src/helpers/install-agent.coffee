@@ -66,6 +66,12 @@ Mandatory Alternatives Matrix:
 6. Verifying fixes & regressions:
    - Run tests via `pnpm test`. NEVER create custom test runners or execute
      `genie audit` or `genie lint` recursively.
+7. Command Execution & Reactive Wakeup:
+   - When executing `pnpm test`, if the command runs as a background task,
+     DO NOT poll using `manage_task status`, DO NOT schedule timers with
+     `schedule`, and DO NOT repeatedly inspect log files. Cease calling tools
+     immediately; the messaging system will automatically resume your execution
+     when the command finishes.
 """
 
 installAgentProfile = ( projectRoot ) ->
@@ -97,7 +103,7 @@ updateSettingsPermissions = ( settingsFilePath ) ->
   ]
 
   for permission in requiredPermissions
-    if ! ( settings.permissions.allow.includes permission )
+    if !( settings.permissions.allow.includes permission )
       settings.permissions.allow.push permission
 
   parentDirectory = path.dirname settingsFilePath

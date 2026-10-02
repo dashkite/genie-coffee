@@ -25,7 +25,7 @@ export default test "rm-repo-file safe deletion", { targets: [ "#standard" ] }, 
     assert ( fs.existsSync tempFile )
 
     removeFile repoRoot, tempFile
-    assert ( ! fs.existsSync tempFile )
+    assert ( !fs.existsSync tempFile )
 
   test "skips non-existent target without throwing", ->
     repoRoot = getRepoRoot()
@@ -80,7 +80,7 @@ export default test "rm-repo-file safe deletion", { targets: [ "#standard" ] }, 
     # Valid in-repo deletion
     result = await execa "node", [ binScript, target ]
     assert.equal result.exitCode, 0
-    assert ( ! fs.existsSync target )
+    assert ( !fs.existsSync target )
 
     # Out-of-bounds rejection via CLI
     outside = path.join os.tmpdir(), "cli-outside-#{ Date.now() }.tmp"

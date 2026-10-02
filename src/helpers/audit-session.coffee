@@ -75,10 +75,10 @@ class AuditSession
             tokens: deltaTokens
 
   send: ( prompt, metadata = {} ) ->
-    if ! prompt?
+    if !prompt?
       throw new Error "AuditSession.send: no prompt provided"
 
-    if ! @child?
+    if !@child?
       @start()
 
     if @pendingTurn?
@@ -96,7 +96,7 @@ class AuditSession
       @child.stdin.write payload + "\n"
 
   close: ->
-    return Promise.resolve() if ! @child?
+    return Promise.resolve() if !@child?
     childToClose = @child
     rlToClose = @rl
     @child = null

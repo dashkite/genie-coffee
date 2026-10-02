@@ -3,13 +3,13 @@ import { walkAST } from "../ast"
 
 condition = ( context, params ) ->
   { ast } = context
-  return [] unless ast?
+  return [] if !ast?
 
   matches = []
 
   walkAST ast, ( node ) ->
     loc = node.locationData
-    return unless loc?
+    return if !loc?
 
     if node.constructor?.name == "Code"
       exprs = node.body?.expressions ? []

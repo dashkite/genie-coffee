@@ -3,7 +3,7 @@ import { getRaw } from "../tokens"
 
 condition = ( context, params ) ->
   { input, tokens } = context
-  return [] unless tokens? and tokens.length > 0
+  return [] if !tokens? && tokens.length > 0
 
   matches = []
   rawInput = input ? ""
@@ -11,7 +11,7 @@ condition = ( context, params ) ->
 
   for token in tokens
     loc = token[ 2 ]
-    continue unless loc?.range?
+    continue if !loc?.range?
 
     if token[ 0 ] == "STRING"
       if rawInput[ loc.range[ 0 ] ] == quoteChar

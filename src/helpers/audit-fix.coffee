@@ -45,7 +45,7 @@ groupIssuesByRule = ( issues ) ->
   for issue in issues
     rule = findRuleForIssue issue
     key = rule?.id ? issue.code ? "generic"
-    if ! groupsMap.has key
+    if !groupsMap.has key
       groupsMap.set key,
         rule: rule
         ruleKey: key
@@ -102,6 +102,10 @@ buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
        - Status & diffs: Use `git status` or `git diff #{ filePath }`.
        - Regression verification: Run `pnpm test` ONCE after making your edits to
          confirm tests pass. Do NOT run `genie audit` or `genie lint` recursively.
+       - Reactive command execution: When executing `pnpm test`, if the command is
+         sent to the background as a task, DO NOT poll with `manage_task status`, DO NOT
+         schedule timers, and DO NOT inspect logs. Cease calling tools immediately; the
+         system will automatically resume execution when the command completes.
     4. If tests fail, inspect the errors, adjust your changes, and re-run `pnpm test`.
     5. Output ONLY the complete updated CoffeeScript source code enclosed in
        <fixed_code> and </fixed_code> tags.
@@ -111,7 +115,7 @@ buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
 extractFixedCode = ( stdout, fallbackInput ) ->
   match = stdout?.match /<fixed_code>([\s\S]*?)<\/fixed_code>/
   fixedCode = match?[ 1 ]?.trim()
-  if ! fixedCode?
+  if !fixedCode?
     fenceMatch = stdout?.match /```(?:coffeescript|coffee)?\n([\s\S]*?)```/
     fixedCode = fenceMatch?[ 1 ]?.trim()
   fixedCode ? fallbackInput

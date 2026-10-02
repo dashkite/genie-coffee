@@ -1,13 +1,13 @@
 import register from "./registry"
 
 convertSingleToDouble = ( raw ) ->
-  return raw unless raw?
+  return raw if !raw?
 
   if ( raw.startsWith "'''" ) && ( raw.endsWith "'''" )
     inner = raw.slice 3, -3
     inner = inner.replace /(^|[^\\])#\{/g, ( match, prefix ) ->
       prefix + "\\\#{"
-    inner = inner.replace /"""/g, '\\"\\"\\"'
+    inner = inner.replace /"""/g, "\\\"\\\"\\\""
     return "\"\"\"#{ inner }\"\"\""
 
   if ( raw.startsWith "'" ) && ( raw.endsWith "'" )
@@ -27,8 +27,8 @@ convertSingleToDouble = ( raw ) ->
             result += ch + nextCh
             i += 2
             continue
-      if ch == '"'
-        result += '\\"'
+      if ch == "\""
+        result += "\\\""
       else if ( ch == "#" ) && ( inner[ i + 1 ] == "{" )
         result += "\\\#{"
         i += 2
@@ -42,7 +42,7 @@ convertSingleToDouble = ( raw ) ->
   raw
 
 action = ( match, params, context ) ->
-  return null unless match?.range? and match?.value?
+  return null if !match?.range? && match?.value?
 
   replacement = convertSingleToDouble match.value
 
