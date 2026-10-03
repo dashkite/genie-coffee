@@ -24,7 +24,6 @@ fix = ( context ) ->
   result = applyFixes context, rulesConfig, activeCodes
   if result.changed
     fs.writeFileSync source.path, result.output, "utf8"
-    console.log "Fixed #{ source.path }"
     context.input = result.output
 
     if cachePath? && fs.existsSync cachePath
