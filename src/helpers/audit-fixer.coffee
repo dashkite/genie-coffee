@@ -7,59 +7,77 @@ import {
   buildIssuesXml
   buildAuditFixPrompt
   extractFixedCode
+  extractEscalation
 } from "./audit-fix"
 
-isTransientError = ( error ) ->
-  return false if !error?
+TRANSIENT_NETWORK_CODES = [
+  "ETIMEDOUT"
+  "ECONNRESET"
+  "ECONNREFUSED"
+  "ESOCKETTIMEDOUT"
+]
 
-  # 1. Structured HTTP error check
-  if ( error.type?.toLowerCase() == "http" )
-    status = Number error.code ? error.status
-    if !isNaN status
-      return ( status == 429 ) || ( status >= 500 && status <= 599 )
+DENIED_PATTERN_A =
+  /permission check failed for unsandboxed "([\s\S]*?)":/
+DENIED_PATTERN_B =
+  /user denied permission to run command:\n([\s\S]*?)\n/
 
-  # 2. Structured error code check
+isTransientStatusCode = ( status ) ->
+  numericStatus = Number status
+  if isNaN numericStatus
+    return false
+  isServerError = ( numericStatus >= 500 ) && ( numericStatus <= 599 )
+  ( numericStatus == 429 ) || isServerError
+
+isTransientNetworkError = ( error ) ->
   code = error.code ? error.status
-  if typeof code == "number"
-    return ( code == 429 ) || ( code >= 500 && code <= 599 )
-  if typeof code == "string"
-    return code in [ "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "ESOCKETTIMEDOUT" ]
+  ( typeof code == "string" ) && ( code in TRANSIENT_NETWORK_CODES )
 
-  # 3. Fallback when error status code is directly available
-  statusCode = Number error.statusCode ? error.status
-  if !isNaN statusCode
-    return ( statusCode == 429 ) || ( statusCode >= 500 && statusCode <= 599 )
+isTransientHttpError = ( error ) ->
+  if error.type?.toLowerCase() == "http"
+    return isTransientStatusCode error.code ? error.status
+  ( isTransientStatusCode error.code ) ||
+    ( isTransientStatusCode error.statusCode ? error.status )
 
-  false
+isTransientStreamError = ( error ) ->
+  message = error?.message ? ( if typeof error == "string" then error else "" )
+  ( message.includes "stream was interrupted" ) ||
+    ( message.includes "The stream was interrupted" )
 
-extractForensicsFromTranscript = ( content ) ->
-  return null if !content?
-  lines = content.trim().split "\n"
-  deniedCommand = null
-  stepError = null
-  testFailure = null
-  deniedRegexA = /permission check failed for unsandboxed "([\s\S]*?)":/
-  deniedRegexB = /user denied permission to run command:\n([\s\S]*?)\n/
+isTransientError = ( error ) ->
+  ( isTransientHttpError error ) ||
+    ( isTransientNetworkError error ) ||
+    ( isTransientStreamError error )
 
-  for line in lines
-    continue if !line.trim()
-    try
-      step = JSON.parse line
-      if step.error?
-        cmdMatch = ( step.error.match deniedRegexA ) ?
-          ( step.error.match deniedRegexB )
-        if cmdMatch?
-          deniedCommand = cmdMatch[ 1 ].trim()
-        stepError ?= step.error.split( "\n" )[ 0 ]
+extractDeniedCommand = ( errorMessage ) ->
+  match = ( errorMessage.match DENIED_PATTERN_A ) ?
+    ( errorMessage.match DENIED_PATTERN_B )
+  match?[ 1 ]?.trim()
 
-      isCmdFailure = ( step.content? ) &&
-        ( step.content.includes "The command exited with code" ) &&
-        ( !step.content.includes "code 0" )
-      if isCmdFailure
-        testFailure ?= step.content.slice( 0, 200 ).trim()
-    catch parseErr
-      continue
+isCommandFailure = ( stepContent ) ->
+  ( stepContent? ) &&
+    ( stepContent.includes "The command exited with code" ) &&
+    ( !stepContent.includes "code 0" )
 
+parseTranscriptStep = ( line ) ->
+  if !line.trim()
+    return null
+  try
+    JSON.parse line
+  catch parseError
+    console.warn "Failed to parse transcript step:", parseError
+    null
+
+updateForensicsFromStep = ( forensics, step ) ->
+  if step.error?
+    command = extractDeniedCommand step.error
+    forensics.deniedCommand = command if command?
+    forensics.stepError ?= ( step.error.split "\n" )[ 0 ]
+  if isCommandFailure step.content
+    forensics.testFailure ?= ( step.content.slice 0, 200 ).trim()
+
+formatForensicsResult = ( forensics ) ->
+  { deniedCommand, stepError, testFailure } = forensics
   if deniedCommand?
     return { deniedCommand: deniedCommand, error: stepError }
   if stepError?
@@ -67,6 +85,120 @@ extractForensicsFromTranscript = ( content ) ->
   if testFailure?
     return { testFailure: testFailure }
   null
+
+extractForensicsFromTranscript = ( content ) ->
+  forensics = { deniedCommand: null, stepError: null, testFailure: null }
+  for line in content.trim().split "\n"
+    step = parseTranscriptStep line
+    updateForensicsFromStep forensics, step if step?
+  formatForensicsResult forensics
+
+calculateBackoffDelay = ( attempt ) ->
+  Math.min 1000 * ( Math.pow 2, attempt ), 10000
+
+logRetryWarning = ( attempt, errorMessage, delayMilliseconds ) ->
+  message = "⚠ Fix attempt #{ attempt } encountered transient error " +
+    "(#{ errorMessage }). Retrying in #{ delayMilliseconds }ms..."
+  console.warn chalk.yellow message
+
+delay = ( milliseconds ) ->
+  new Promise ( resolve ) -> setTimeout resolve, milliseconds
+
+handleTransientRetry = ( attempt, maxRetries, error ) ->
+  if ( !isTransientError error ) || ( attempt >= maxRetries )
+    throw error
+  backoffDelay = calculateBackoffDelay attempt
+  logRetryWarning attempt, error.message, backoffDelay
+  await delay backoffDelay
+  return
+
+getTranscriptPath = ( conversationId ) ->
+  path.join os.homedir(), ".gemini", "antigravity-cli",
+    "brain", conversationId, ".system_generated", "logs", "transcript.jsonl"
+
+readTranscriptContent = ( transcriptPath ) ->
+  try
+    fs.readFileSync transcriptPath, "utf8"
+  catch readError
+    console.warn "Failed to read transcript:", readError
+    null
+
+guardRecursion = ->
+  if process.env.GENIE_COFFEE_AUDIT?
+    throw new Error "AuditFixer: Recursive invocation prevented by " +
+      "GENIE_COFFEE_AUDIT guard"
+
+buildFixPrompt = ( filePath, content, rule, issues ) ->
+  issuesXml = buildIssuesXml issues, filePath
+  buildAuditFixPrompt filePath, content, rule, issuesXml
+
+runFixAgent = ( agent, prompt ) ->
+  agentArguments = [ "--agent", agent, "--mode", "accept-edits" ]
+  commandArguments = agentArguments.concat [
+    "--output-format", "json", "--print", prompt
+  ]
+  auditEnvironment = Object.assign {}, process.env, GENIE_COFFEE_AUDIT: "true"
+  result = await execa "agy", commandArguments, env: auditEnvironment
+  result?.stdout ? ""
+
+createParsedResult = ( parsed ) ->
+  conversationId: parsed.conversation_id ? null
+  deniedActions: parsed.denied_actions ? []
+  response: parsed.response ? ""
+  tokens: parsed.usage?.total_tokens ? 0
+
+parseFixResult = ( stdout ) ->
+  try
+    createParsedResult JSON.parse stdout
+  catch parseError
+    console.warn "Failed to parse fix result:", parseError
+    { conversationId: null, deniedActions: [], response: stdout, tokens: 0 }
+
+checkDiskChanges = ( filePath, originalContent ) ->
+  diskContent = fs.readFileSync filePath, "utf8"
+  if diskContent != originalContent then diskContent else null
+
+applyCodeChanges = ( filePath, response, originalContent ) ->
+  fixedCode = extractFixedCode response, originalContent
+  if ( fixedCode? ) && ( fixedCode != originalContent )
+    fs.writeFileSync filePath, fixedCode, "utf8"
+    return fixedCode
+  null
+
+resolveFixedContent = ( filePath, response, originalContent ) ->
+  ( checkDiskChanges filePath, originalContent ) ?
+    ( applyCodeChanges filePath, response, originalContent )
+
+assertNoDeniedActions = ( deniedActions ) ->
+  if deniedActions.length == 0
+    return
+  action = deniedActions[ 0 ]
+  actionName = action.display_name ? action.action ? "Command"
+  throw new Error "Fixer attempted denied action: #{ actionName }. " +
+    "Action was blocked by the sandbox."
+
+assertForensicsOutput = ( forensics ) ->
+  if !forensics?
+    return
+  if forensics.error?
+    throw new Error "Fixer tool execution failed: #{ forensics.error }"
+  if forensics.testFailure?
+    throw new Error "Fixer reverted changes because tests failed: " +
+      "#{ forensics.testFailure }"
+
+assertChangesProduced = ( response ) ->
+  cleanResponse = response.trim()
+  if cleanResponse.length > 0
+    throw new Error "Fixer produced no changes: #{ cleanResponse }"
+  throw new Error "Fixer produced no changes on disk and emitted no code."
+
+assertFixSucceeded = ( deniedActions, forensics, response ) ->
+  if forensics?.deniedCommand?
+    throw new Error "Fixer attempted denied command: " +
+      "`#{ forensics.deniedCommand }`. Action was blocked by the sandbox."
+  assertNoDeniedActions deniedActions
+  assertForensicsOutput forensics
+  assertChangesProduced response
 
 class AuditFixer
 
@@ -84,107 +216,36 @@ class AuditFixer
         result = await @_executeFix filePath, rule, issues
         return result
       catch error
-        if ( isTransientError error ) && ( attempt < @retries )
-          backoffMs = Math.min 1000 * Math.pow( 2, attempt ), 10000
-          warnMsg = "⚠ Fix attempt #{ attempt } encountered transient error " +
-            "(#{ error.message }). Retrying in #{ backoffMs }ms..."
-          console.warn chalk.yellow warnMsg
-          await new Promise ( resolve ) -> setTimeout resolve, backoffMs
-        else
-          throw error
+        await handleTransientRetry attempt, @retries, error
+    return
 
   _extractTranscriptForensics: ( conversationId ) ->
-    return null if !conversationId?
-    transcriptPath =
-      path.join os.homedir(), ".gemini", "antigravity-cli",
-      "brain", conversationId, ".system_generated", "logs", "transcript.jsonl"
-    return null if !fs.existsSync transcriptPath
+    content = readTranscriptContent getTranscriptPath conversationId
+    if content?
+      return extractForensicsFromTranscript content
+    null
 
-    try
-      content = fs.readFileSync transcriptPath, "utf8"
-      extractForensicsFromTranscript content
-    catch error
-      null
+  _runAgentFix: ( filePath, content, rule, issues ) ->
+    prompt = buildFixPrompt filePath, content, rule, issues
+    parsed = parseFixResult await runFixAgent @agent, prompt
+    @tokens += parsed.tokens
+    parsed
 
   _executeFix: ( filePath, rule, issues ) ->
-    if process.env.GENIE_COFFEE_AUDIT?
-      throw new Error "AuditFixer: Recursive invocation prevented by GENIE_COFFEE_AUDIT guard"
-
-    fileContent = if fs.existsSync filePath
-      fs.readFileSync filePath, "utf8"
-    else
-      ""
-    issueList = if Array.isArray issues
-      issues
-    else if issues?.issues?
-      issues.issues
-    else if issues?
-      [ issues ]
-    else
-      []
-
-    issuesXml = buildIssuesXml issueList, filePath
-    prompt = buildAuditFixPrompt filePath, fileContent, rule, issuesXml
-
-    result = await execa "agy",
-      [
-        "--agent", @agent
-        "--mode", "accept-edits"
-        "--output-format", "json"
-        "--print", prompt
-      ],
-      env:
-        Object.assign {}, process.env,
-          GENIE_COFFEE_AUDIT: "true"
-
-    stdout = result?.stdout ? ""
-    conversationId = null
-    deniedActions = []
-    response = stdout
-
-    try
-      parsed = JSON.parse stdout
-      conversationId = parsed.conversation_id
-      deniedActions = parsed.denied_actions ? []
-      response = parsed.response ? ""
-      if parsed.usage?.total_tokens?
-        @tokens += parsed.usage.total_tokens
-    catch parseError
-      response = stdout
-
-    if fs.existsSync filePath
-      diskContent = fs.readFileSync filePath, "utf8"
-      if diskContent != fileContent
-        return diskContent
-
-    fixedCode = extractFixedCode response, fileContent
-    if ( fixedCode? ) && ( fixedCode != fileContent )
-      fs.writeFileSync filePath, fixedCode, "utf8"
-      return fixedCode
-
-    forensics = @_extractTranscriptForensics conversationId
-
-    if forensics?.deniedCommand?
-      msg = "Fixer attempted denied command: `#{ forensics.deniedCommand }`. " +
-        "Action was blocked by the sandbox."
-      throw new Error msg
-
-    if deniedActions.length > 0
-      action = deniedActions[ 0 ]
-      actionName = action.display_name ? action.action ? "Command"
-      throw new Error "Fixer attempted denied action: #{ actionName }. Action was blocked by the sandbox."
-
-    if forensics?.error?
-      throw new Error "Fixer tool execution failed: #{ forensics.error }"
-
-    if forensics?.testFailure?
-      throw new Error "Fixer reverted changes because tests failed: #{ forensics.testFailure }"
-
-    cleanResponse = response.trim()
-    if cleanResponse.length > 0
-      throw new Error "Fixer produced no changes: #{ cleanResponse }"
-
-    throw new Error "Fixer produced no changes on disk and emitted no code."
+    guardRecursion()
+    content = fs.readFileSync filePath, "utf8"
+    parsed = await @_runAgentFix filePath, content, rule, issues
+    escalation = extractEscalation parsed.response
+    if escalation?
+      escalationError = new Error escalation
+      escalationError.isNeedsReview = true
+      escalationError.severity = "needs-review"
+      throw escalationError
+    fixed = resolveFixedContent filePath, parsed.response, content
+    if fixed?
+      return fixed
+    forensics = @_extractTranscriptForensics parsed.conversationId
+    assertFixSucceeded parsed.deniedActions, forensics, parsed.response
 
 export {
   AuditFixer

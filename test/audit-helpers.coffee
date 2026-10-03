@@ -8,6 +8,7 @@ import {
   buildIssuesXml
   buildAuditFixPrompt
   extractFixedCode
+  extractEscalation
 } from "../src/helpers/audit-fix"
 
 export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] }, [
@@ -38,6 +39,13 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     assert.equal ( isTransientError { code: "ECONNRESET" } ), true
     assert.equal ( isTransientError { code: "ENOENT" } ), false
     assert.equal ( isTransientError new Error "Generic error" ), false
+
+  test "isTransientError classifies interrupted stream as transient", ->
+    streamError = new Error "The stream was interrupted. Please continue the task you were working on."
+    nestedError = new Error "Fixer produced no changes: Error: The stream was interrupted."
+    assert.equal ( isTransientError streamError ), true
+    assert.equal ( isTransientError nestedError ), true
+    assert.equal ( isTransientError "stream was interrupted" ), true
 
   test "buildIssuesXml formats issue nodes with line, task, and code", ->
     issues = [
@@ -73,5 +81,17 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
 
     fallback = "No code provided"
     assert.equal ( extractFixedCode fallback, "original" ), "original"
+
+  test "extractEscalation parses needs-review message and returns null otherwise", ->
+    escalationOutput = """
+      <issue severity="needs-review">
+        <message>Requires redesigning interface contract for cache teardown.</message>
+      </issue>
+    """
+    result = extractEscalation escalationOutput
+    assert.equal result, "Requires redesigning interface contract for cache teardown."
+
+    cleanCode = "<fixed_code>\nx = 1\n</fixed_code>"
+    assert.equal ( extractEscalation cleanCode ), null
 
 ]

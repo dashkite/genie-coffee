@@ -3,7 +3,6 @@ import path from "node:path"
 import chalk from "chalk"
 import { Path } from "@dashkite/masonry-targets/helpers"
 import { getRepoStateHash } from "./repo-state"
-import { AuditClient } from "./audit-client"
 import { AuditChecker } from "./audit-checker"
 import { AuditFixer } from "./audit-fixer"
 import report from "./report"
@@ -24,6 +23,17 @@ discoverTargetFiles = ( targets, PathHelper = Path ) ->
 
   Array.from( paths ).sort()
 
+evaluateConvergence = ( seen, currentHash, newHash ) ->
+  if newHash == currentHash
+    action: "stop"
+    reason: "quiescence-zero-delta"
+  else if seen.has newHash
+    action: "stop"
+    reason: "quiescence-cycle"
+  else
+    action: "continue"
+    state: newHash
+
 class AuditOrchestrator
 
   constructor: ( options = {}) ->
@@ -31,7 +41,6 @@ class AuditOrchestrator
     @targets = options.targets
     @fix = options.fix ? true
 
-    @client = new AuditClient @options
     @checker = new AuditChecker @options
     @fixer = new AuditFixer @options if @fix
 
@@ -42,8 +51,9 @@ class AuditOrchestrator
     @startTime = 0
 
   done: ->
+    totalTokens = @checker.tokens + ( @fixer?.tokens ? 0 )
     (( Date.now() - @startTime ) >= @options.max.duration ) &&
-      ( @client.tokens >= @options.max.tokens ) &&
+      ( totalTokens >= @options.max.tokens ) &&
       ( @fixCount >= @options.max.iterations )
 
   run: ->
@@ -57,7 +67,7 @@ class AuditOrchestrator
           console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file }"
 
       violations = await @checker.findAllViolations targetFiles, onCheck
-      await @client.close()
+      await @checker.close()
 
       if violations.length > 0
         byFile = new Map()
@@ -128,6 +138,19 @@ class AuditOrchestrator
       else
         []
 
+      # Developer Escalation check
+      needsReview = issueList.some ( item ) -> item.severity == "needs-review"
+      if needsReview
+        reviewIssue = issueList.find ( item ) -> item.severity == "needs-review"
+        exitReason = "escalation-needs-review"
+        unresolvedIssue =
+          file: file
+          rule: rule.title ? rule.id ? rule.codes?[ 0 ]
+          issue: reviewIssue
+        console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file } [#{ unresolvedIssue.rule }]:"
+        console.warn chalk.yellow "  #{ reviewIssue.message }"
+        break
+
       @fixCount += issueList.length
       ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
       lineInfo = if issueList.length == 1 && issueList[ 0 ].line?
@@ -145,6 +168,18 @@ class AuditOrchestrator
       try
         await @fixer.fix file, rule, issueList
       catch fixError
+        if fixError.isNeedsReview || ( fixError.severity == "needs-review" )
+          exitReason = "escalation-needs-review"
+          unresolvedIssue =
+            file: file
+            rule: ruleTitle
+            issue:
+              severity: "needs-review"
+              message: fixError.message
+          console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file } [#{ ruleTitle }]:"
+          console.warn chalk.yellow "  #{ fixError.message }"
+          break
+
         exitReason = "fix-error"
         unresolvedIssue =
           file: file
@@ -157,35 +192,29 @@ class AuditOrchestrator
         break
 
       newHash = getRepoStateHash()
+      convergence = evaluateConvergence @seen, @state, newHash
 
-      if newHash == @state
-        exitReason = "quiescence-zero-delta"
+      if convergence.action == "stop"
+        exitReason = convergence.reason
         unresolvedIssue =
           file: file
           rule: ruleTitle
           issue: issueList[ 0 ]
-        console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta): Agent fix produced no changes on disk for #{ file } [#{ ruleTitle }]#{ lineInfo }."
-        console.warn chalk.yellow "  Remaining issue requires developer review: #{ issueList[ 0 ]?.message }"
-        break
-
-      if @seen.has newHash
-        exitReason = "quiescence-cycle"
-        unresolvedIssue =
-          file: file
-          rule: ruleTitle
-          issue: issueList[ 0 ]
-        console.warn chalk.yellow "⚠ Quiescence reached (Cycle Detected): Repository returned to previously seen state (#{ newHash.slice 0, 7 })."
-        console.warn chalk.yellow "  Conflicting rules detected around #{ file } [#{ ruleTitle }]#{ lineInfo }."
+        if convergence.reason == "quiescence-zero-delta"
+          console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta): Agent fix produced no changes on disk for #{ file } [#{ ruleTitle }]#{ lineInfo }."
+          console.warn chalk.yellow "  Remaining issue requires developer review: #{ issueList[ 0 ]?.message }"
+        else if convergence.reason == "quiescence-cycle"
+          console.warn chalk.yellow "⚠ Quiescence reached (Cycle Detected): Repository returned to previously seen state (#{ newHash.slice 0, 7 })."
+          console.warn chalk.yellow "  Conflicting rules detected around #{ file } [#{ ruleTitle }]#{ lineInfo }."
         break
 
       @seen.add newHash
-      @state = newHash
+      @state = convergence.state
       console.log chalk.gray "Repo state updated: #{ @state.slice 0, 7 } (Fix ##{ @fixCount })"
 
-      await @client.recycle()
+    await @checker.close()
 
-    await @client.close()
-
+    totalTokens = @checker.tokens + ( @fixer?.tokens ? 0 )
     summary =
       exitReason: exitReason
       fixCount: @fixCount
@@ -193,14 +222,15 @@ class AuditOrchestrator
       unresolvedIssue: unresolvedIssue
       initialHash: initialHash
       finalHash: @state
-      tokens: @client.tokens
-      turns: @client.turns
+      tokens: totalTokens
+      turns: @checker.sessionTurns
 
-    console.log chalk.cyan "Audit fix finished: #{ @fixCount } fixes applied across #{ @passCount } passes (total tokens: #{ @client.tokens })."
+    console.log chalk.cyan "Audit fix finished: #{ @fixCount } fixes applied across #{ @passCount } passes (total tokens: #{ totalTokens })."
     summary
 
 export {
   AuditOrchestrator
   discoverTargetFiles
+  evaluateConvergence
 }
 export default AuditOrchestrator

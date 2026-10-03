@@ -28,7 +28,17 @@ buildAuditPrompt = ( numberedCode, filePath, rule ) ->
     [
       {
         "line": 42,
-        "message": "Description of issue"
+        "message": "Description of issue",
+        "severity": "warn"
+      }
+    ]
+
+    If resolving the issue requires altering external interface contracts, redesigning architectural boundaries, or resolving ambiguous domain state, emit:
+    [
+      {
+        "line": 42,
+        "message": "Explanation of architectural question for developer review",
+        "severity": "needs-review"
       }
     ]
 
@@ -51,12 +61,15 @@ parseAuditOutput = ( output, ruleCode ) ->
     legacyIssues = []
     legacyRegex = /<issue[^>]*>[\s\S]*?<message>([\s\S]*?)<\/message>/g
     attrRegex = /line=["']?(\d+)["']?/
+    severityRegex = /severity=["']?([^"'\s>]+)["']?/
     while ( match = legacyRegex.exec trimmed ) != null
       lineMatch = match[ 0 ].match attrRegex
+      sevMatch = match[ 0 ].match severityRegex
       legacyIssues.push
         line: if lineMatch? then parseInt lineMatch[ 1 ], 10 else undefined
         code: ruleCode
         message: match[ 1 ].trim()
+        severity: if sevMatch? then sevMatch[ 1 ] else "warn"
     return legacyIssues
 
   jsonStr = cleanOutput.slice start, end + 1
@@ -74,6 +87,7 @@ parseAuditOutput = ( output, ruleCode ) ->
       line: line
       code: ruleCode
       message: item.message?.trim() ? ""
+      severity: item.severity ? "warn"
   catch error
     []
 

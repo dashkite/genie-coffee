@@ -49,8 +49,9 @@ abort the session.
 
 Mandatory Alternatives Matrix:
 1. Inspecting code & line lengths:
-   - Use `view_file` (with StartLine and EndLine).
-   - Line numbers and issues are already pre-computed in the prompt; NEVER run
+   - Target coordinates and issues are already provided in the prompt. Only call
+     `view_file` (with StartLine/EndLine) if you need broader context outside the
+     provided code. DO NOT re-read code lines already in the prompt. NEVER run
      ad-hoc scripts (`node -e`, `python3 -c`, `coffee -e`, `cat`, `head`, `tail`)
      to inspect files or count characters.
 2. Editing & refactoring code:
@@ -62,16 +63,25 @@ Mandatory Alternatives Matrix:
    - Use `git grep "<term>"` or `view_file`. NEVER use `find` or recursive `grep`.
    - Focus strictly on the target repository; do NOT search parent directories.
 5. Checking repository state & diffs:
-   - Use `git status` or `git diff <file>`.
+   - When `replace_file_content` succeeds, your edit is applied. DO NOT run
+     `git diff` or `git status` solely to re-verify successful edits.
 6. Verifying fixes & regressions:
-   - Run tests via `pnpm test`. NEVER create custom test runners or execute
-     `genie audit` or `genie lint` recursively.
+   - Run tests via `pnpm test` EXACTLY ONCE after completing your edits to confirm
+     tests pass. NEVER create custom test runners or execute `genie audit` or
+     `genie lint` recursively.
 7. Command Execution & Reactive Wakeup:
    - When executing `pnpm test`, if the command runs as a background task,
      DO NOT poll using `manage_task status`, DO NOT schedule timers with
      `schedule`, and DO NOT repeatedly inspect log files. Cease calling tools
      immediately; the messaging system will automatically resume your execution
      when the command finishes.
+8. Escalation ("Punt") to Developer:
+   - If resolving the violation requires altering public interface contracts,
+     or requires resolving ambiguous domain state or lifecycle semantics, DO NOT
+     guess or make speculative edits. Instead, halt and emit:
+     <issue severity="needs-review">
+       <message>Explanation of why developer intervention is required</message>
+     </issue>
 """
 
 installAgentProfile = ( projectRoot ) ->

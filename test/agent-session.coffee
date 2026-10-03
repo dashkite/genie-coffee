@@ -1,18 +1,18 @@
 import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
-import { AuditSession } from "../src/helpers/audit-session"
+import { AgentSession } from "../src/helpers/agent-session"
 
-export default test "Audit Session Process Lifecycle & NDJSON", { targets: [ "#audit" ] }, [
+export default test "Agent Session Process Lifecycle & NDJSON", { targets: [ "#standard" ] }, [
 
   test "initializes with clean session state", ->
-    session = new AuditSession
+    session = new AgentSession
     assert.equal session.turns, 0
     assert.equal session.tokens, 0
     assert.equal session.duration, 0
     assert.equal session.child, null
 
   test "parses successful result events and accumulates session metrics", ->
-    session = new AuditSession
+    session = new AgentSession
     resolved = null
     session.pendingTurn =
       resolve: ( res ) -> resolved = res
@@ -62,7 +62,7 @@ export default test "Audit Session Process Lifecycle & NDJSON", { targets: [ "#a
     assert.equal session.duration, 2.0
 
   test "rejects when result status is ERROR", ->
-    session = new AuditSession
+    session = new AgentSession
     rejectedError = null
     session.pendingTurn =
       resolve: -> null
@@ -81,7 +81,7 @@ export default test "Audit Session Process Lifecycle & NDJSON", { targets: [ "#a
     assert.equal session.tokens, 0
 
   test "throws if send is called without a prompt", ->
-    session = new AuditSession
+    session = new AgentSession
     threw = false
     try
       await session.send null

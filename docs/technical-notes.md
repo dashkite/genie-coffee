@@ -71,7 +71,7 @@ To eliminate this fragility, `coffee:audit:fix` uses a **fixed-point convergence
    - **(a) Clean Pass**: All target files pass all architectural rules with 0 violations.
    - **(b1) Zero-Delta Quiescence**: The fix produced no disk modification (`newHash == prevHash`), halting safely and reporting the unresolvable issue to the console for developer review.
    - **(b2) Cyclic Quiescence**: The repository returned to an earlier tree state (`seenHashes.has(newHash)`), detecting an oscillating conflict between rules and halting cleanly.
-   - **(c) Safety Budgets**: Halts if cumulative tokens (`coffee.audit.max.tokens`), fix passes (`coffee.audit.max.iterations`), or elapsed duration (`coffee.audit.max.duration`) configured in `genie.yaml` are exceeded.
+   - **(c) Safety Budgets**: Halts once all configured criteria are met (cumulative tokens `coffee.audit.max.tokens`, fix passes `coffee.audit.max.iterations`, and elapsed duration `coffee.audit.max.duration`). By default, all three thresholds must be reached (`duration: 15min`, `tokens: 500k`, `iterations: 30`). When any threshold is explicitly configured in `options`, the default cap trio is completely overridden: unspecified thresholds are initialized to zero (trivially satisfied), so only the explicitly specified threshold(s) govern termination.
 
 #### Component Decomposition & Encapsulated State
 

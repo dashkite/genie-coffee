@@ -26,14 +26,21 @@ expand = ( targets ) ->
     result[ target ] = defaults.targets[ target ]
   result
 
+zeroes =
+  iterations: 0
+  tokens: 0
+  duration: 0
+
 Options =
 
   get: ( Genie ) ->
     _options = ( Genie.get "coffee" ) ? {}
     options = merge defaults, _options
-    console.log { options }
     if Array.isArray options.targets
       options.targets = expand options.targets
+    # override defaults completely if present
+    if _options.audit?.max?
+      options.audit.max = { zeroes..., _options.audit.max... }
     options
 
 export default Options

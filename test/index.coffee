@@ -11,9 +11,10 @@ import reportAndCacheTests from "./report-and-cache"
 import rmRepoFileTests from "./rm-repo-file"
 import installAgentTests from "./install-agent"
 import repoStateTests from "./repo-state"
-import auditSessionTests from "./audit-session"
-import auditClientTests from "./audit-client"
-# import auditCheckerTests from "./audit-checker"
+import agentSessionTests from "./agent-session"
+import auditCacheTests from "./audit-cache"
+import auditCheckerTests from "./audit-checker"
+import auditConvergenceTests from "./audit-convergence"
 import auditHelpersTests from "./audit-helpers"
 # import auditOrchestratorTests from "./audit-orchestrator"
 
@@ -34,9 +35,10 @@ do ->
       assert.equal typeof initializer, "function"
 
     repoStateTests
-    auditSessionTests
-    auditClientTests
-    # auditCheckerTests
+    agentSessionTests
+    auditCacheTests
+    auditCheckerTests
+    auditConvergenceTests
     auditHelpersTests
     # auditOrchestratorTests
     lintRulesTests

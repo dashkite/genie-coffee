@@ -1,99 +1,24 @@
-- id: "superfluous-defensive-checks"
-  title: "Superfluous Defensive Checks"
-  description: >
-    Identify any defensive checks (like `return null if ! obj?` or `if !invoice then return 0`) 
-    that mask logic errors or unexpected nil values instead of failing fast. Defensive programming 
-    should only be used when a missing value is a valid, expected domain state.
-  fix:
-    prompt: >
-      Remove redundant defensive nil checks (e.g. `return null if ! obj?` or `if !invoice then return 0`).
-      Operate on contract trust for internal functions. If an argument is genuinely invalid at a public
-      boundary, fail fast with an explicit Error rather than returning fallback defaults.
+# Stage 1: Mechanical & Syntactic (Zero semantic ambiguity)
 
-- id: "multiline-anonymous-combinator"
-  title: "Complex Anonymous Combinator Callbacks"
-  codes: [ "multiline-anonymous-combinator" ]
+- id: "c-style-execution"
+  title: "Function Invocation and Parentheses"
+  codes: ["c-style-execution"]
   check:
-    lint: "multiline-anonymous-combinator"
+    lint: "c-style-execution"
   description: >
-    Identify anonymous functions in combinators (.map, .filter, .reduce, .forEach, .find) or pipeline steps
-    that span multiple lines, contain complex internal branching, or obscure readability. Allow concise 1-line
-    callbacks placed at the end of expressions (e.g. `.map ( item ) -> item.id`), but recommend extracting
-    multi-line or non-trivial callbacks into descriptive named helper functions.
+    Identify C-style parenthesized function calls with arguments (e.g. `fn( arg )`, `calculate( 1, 2 )`, `obj.method( x )`).
+    In Dashkite CoffeeScript, omit parentheses for simple argument lists (`fn arg`, `calculate 1, 2`, `obj.method x`),
+    and use parentheses only to wrap complex sub-expressions passed as arguments (e.g. `foo ( bar baz ), true`).
+    Never wrap simple argument lists in outer parentheses.
   fix:
     prompt: >
-      Extract the multiline anonymous function into a descriptive, named helper function outside the combinator,
-      or compress it into a concise 1-line callback placed at the end of the expression.
-
-- id: "function-length"
-  title: "Function Length and Single Responsibility"
-  codes: [ "max-params" ]
-  description: >
-    Flag functions exceeding 10 lines of code or handling multiple levels of abstraction. Functions should
-    remain small (ideally 5–10 lines) and focused on a single responsibility. Recommend decomposing large
-    functions into named helper functions or pipeline steps.
-  fix:
-    prompt: >
-      Decompose large functions into smaller, focused helper functions (ideally 5–10 lines).
-      Extract cohesive sub-tasks (such as path normalization, argument validation, or formatting)
-      into module-scoped helper functions with clear, descriptive names.
-
-- id: "no-arbitrary-abbreviations"
-  title: "No Arbitrary Abbreviations"
-  description: >
-    Identify arbitrary variable or parameter abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
-    and concatenated compound descriptors. Recommend fully spelled-out nouns scoped by namespace context.
-  fix:
-    prompt: >
-      Replace arbitrary abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
-      with fully spelled-out nouns (e.g. `user`, `element`, `callback`, `options`, `config`, `response`).
-      Avoid concatenated compound abbreviations; use clean namespaced identifiers.
-
-- id: "error-handling"
-  title: "Error Handling and Exception Swallowing"
-  description: >
-    Flag code throwing primitive strings instead of Error instances, or try/catch blocks that silently swallow
-    exceptions or return fallback defaults (`null`, `false`, `{}`) instead of propagating, logging, or surfacing
-    the failure. Flag speculative keyword or substring matching on `error.message` (e.g. `msg.includes "temporary"`).
-    Base error handling and retry decisions on structured data (status codes, error codes, error types) rather than keyword fishing.
-  fix:
-    prompt: >
-      Ensure all thrown values are Error instances rather than primitive strings. In try/catch blocks,
-      never silently swallow exceptions or return fallback defaults (`null`, `false`, `{}`) unless explicitly
-      mandated. For error inspection and classification, inspect structured error attributes (`error.code`,
-      `error.status`, `error.type`) rather than substring scraping on `error.message`.
-
-- id: "contract-boundary-enforcement"
-  title: "Contract-Based Boundary Enforcement"
-  description: >
-    Ensure preconditions are strictly enforced at public external boundaries (CLI arguments, HTTP endpoints, file I/O)
-    while internal pure functions and combinators assume and trust that upstream contracts are satisfied, avoiding
-    redundant internal defensive checks.
-  fix:
-    prompt: >
-      Validate preconditions strictly at public entry points (CLI arguments, HTTP endpoints, file I/O).
-      Allow internal pure functions to assume upstream contract compliance without redundant defensive guards.
-
-- id: "interface-contract-returns"
-  title: "Interface Contract Return Violations and Incidental Comprehensions"
-  codes: [ "incidental-comprehension-return" ]
-  check:
-    lint: "incidental-comprehension-return"
-  description: >
-    Verify function return behavior adheres to interface contracts. Flag functions designed for void operations,
-    side effects, or mutations that implicitly return internal values (e.g. Map/Set instances, cache write results,
-    builder objects) instead of terminating with a bare `return` (returning undefined). Specifically flag functions
-    ending with a `for` loop or comprehension without an explicit trailing `return` unless the contract explicitly
-    mandates returning an Array.
-  fix:
-    prompt: >
-      In CoffeeScript, `for` loops automatically accumulate and return arrays. If a function is performing
-      mutations, side effects, or void operations, add an explicit trailing `return` (returning undefined)
-      so internal loop results or builder objects are not inadvertently leaked.
+      Omit parentheses for simple function argument lists (`fn arg`, `calculate 1, 2`, `obj.method x`).
+      Use parentheses only to wrap complex sub-expressions passed as arguments (e.g. `foo ( bar baz ), true`).
+      Never wrap simple argument lists in outer parentheses.
 
 - id: "postfix-return"
   title: "Structural Conditionals for Returns"
-  codes: [ "postfix-return" ]
+  codes: ["postfix-return"]
   check:
     lint: "postfix-return"
   description: >
@@ -110,42 +35,20 @@
           return x
       Never use postfix conditionals on return statements.
 
-- id: "c-style-execution"
-  title: "Function Invocation and Parentheses"
-  codes: [ "c-style-execution" ]
-  check:
-    lint: "c-style-execution"
+- id: "no-arbitrary-abbreviations"
+  title: "No Arbitrary Abbreviations"
   description: >
-    Identify C-style parenthesized function calls with arguments (e.g. `fn( arg )`, `calculate( 1, 2 )`, `obj.method( x )`).
-    In Dashkite CoffeeScript, omit parentheses for simple argument lists (`fn arg`, `calculate 1, 2`, `obj.method x`),
-    and use parentheses only to wrap complex sub-expressions passed as arguments (e.g. `foo ( bar baz ), true`).
-    Never wrap simple argument lists in parentheses.
+    Identify arbitrary variable or parameter abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
+    and concatenated compound descriptors. Recommend fully spelled-out nouns scoped by namespace context.
   fix:
     prompt: >
-      Omit parentheses for simple function argument lists (`fn arg`, `calculate 1, 2`, `obj.method x`).
-      Use parentheses only to wrap complex sub-expressions passed as arguments (e.g. `foo ( bar baz ), true`).
-      Never wrap simple argument lists in outer parentheses.
-
-- id: "line-length"
-  title: "Line Length and Code Layout"
-  codes: [ "line-length" ]
-  check:
-    lint: "line-length"
-  description: >
-    Identify lines exceeding 80 characters. Refactor long lines by wrapping double-quoted strings across
-    lines (which naturally compiles to spaces), decomposing expressions cleanly, or extracting cohesive
-    named helper functions, methods, or getters. Avoid the variable accumulation anti-pattern where expressions
-    are chopped into loose, throwaway temporary variables solely to satisfy line length.
-  fix:
-    prompt: >
-      In CoffeeScript, double-quoted strings wrap naturally across lines because single line breaks compile
-      to spaces. Decompose long expressions cleanly or extract cohesive logic into named helper functions,
-      methods, or getters. Do NOT chop expressions into arbitrary throwaway variables solely to satisfy line length
-      (the variable accumulation anti-pattern). Never introduce abbreviations to shorten lines.
+      Replace arbitrary abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
+      with fully spelled-out nouns (e.g. `user`, `element`, `callback`, `options`, `config`, `response`).
+      Avoid concatenated compound abbreviations; use clean namespaced identifiers.
 
 - id: "avoid-sync-fs"
   title: "Avoid Synchronous Filesystem Operations"
-  codes: [ "avoid-sync-fs" ]
+  codes: ["avoid-sync-fs"]
   check:
     lint: "avoid-sync-fs"
   description: >
@@ -153,11 +56,79 @@
     `fs.mkdirSync`, `fs.statSync`, etc.) in runtime, server, and library code. Synchronous I/O blocks
     Node's event loop and degrades throughput. Synchronous operations are permitted only in command-line
     interfaces (CLIs), offline build tools, or pre-event-loop migration scripts.
+    Reference: graph/coffeescript/avoiding-sync-fs.md
   fix:
     prompt: >
       Replace synchronous filesystem calls (`fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync`, etc.)
       with asynchronous `node:fs/promises` (`FS.readFile`, `FS.writeFile`, `FS.access`, etc.) and `await`.
       Preserve synchronous operations only if the file is an offline CLI command or build script.
+      Reference: graph/coffeescript/avoiding-sync-fs.md
+
+- id: "line-length"
+  title: "Line Length and Code Layout"
+  codes: ["line-length"]
+  check:
+    lint: "line-length"
+  description: >
+    Identify lines exceeding 80 characters. Refactor long lines by wrapping double-quoted strings across
+    lines (which naturally compiles to spaces), decomposing expressions cleanly, or extracting cohesive
+    named helper functions, methods, or getters. Avoid the variable accumulation anti-pattern where expressions
+    are chopped into loose, throwaway temporary variables solely to satisfy line length.
+    Reference: graph/coffeescript/strings-interpolation.md
+  fix:
+    prompt: >
+      In CoffeeScript, double-quoted strings wrap naturally across lines because single line breaks compile
+      to spaces. Decompose long expressions cleanly or extract cohesive logic into named helper functions,
+      methods, or getters. Do NOT chop expressions into arbitrary throwaway variables solely to satisfy line length
+      (the variable accumulation anti-pattern). Never introduce abbreviations to shorten lines.
+      Reference: graph/coffeescript/strings-interpolation.md
+
+# Stage 2: Decomposition & Structural Composition (Small, coherent units)
+
+- id: "function-length"
+  title: "Function Length and Single Responsibility"
+  codes: ["max-params"]
+  description: >
+    Flag functions exceeding 10 lines of code or handling multiple levels of abstraction. Functions should
+    remain small (ideally 5–10 lines) and focused on a single responsibility. Recommend decomposing large
+    functions into named helper functions or pipeline steps.
+  fix:
+    prompt: >
+      Decompose large functions into smaller, focused helper functions (ideally 5–10 lines).
+      Extract cohesive sub-tasks (such as path normalization, argument validation, or formatting)
+      into module-scoped helper functions with clear, descriptive names.
+
+- id: "multiline-anonymous-combinator"
+  title: "Complex Anonymous Combinator Callbacks"
+  codes: ["multiline-anonymous-combinator"]
+  check:
+    lint: "multiline-anonymous-combinator"
+  description: >
+    Identify anonymous functions in combinators (.map, .filter, .reduce, .forEach, .find) or pipeline steps
+    that span multiple lines, contain complex internal branching, or obscure readability. Allow concise 1-line
+    callbacks placed at the end of expressions (e.g. `.map ( item ) -> item.id`), but recommend extracting
+    multi-line or non-trivial callbacks into descriptive named helper functions.
+  fix:
+    prompt: >
+      Extract the multiline anonymous function into a descriptive, named helper function outside the combinator,
+      or compress it into a concise 1-line callback placed at the end of the expression.
+
+- id: "interface-contract-returns"
+  title: "Interface Contract Return Violations and Incidental Comprehensions"
+  codes: ["incidental-comprehension-return"]
+  check:
+    lint: "incidental-comprehension-return"
+  description: >
+    Verify function return behavior adheres to interface contracts. Flag functions designed for void operations,
+    side effects, or mutations that implicitly return internal values (e.g. Map/Set instances, cache write results,
+    builder objects) instead of terminating with a bare `return` (returning undefined). Specifically flag functions
+    ending with a `for` loop or comprehension without an explicit trailing `return` unless the contract explicitly
+    mandates returning an Array.
+  fix:
+    prompt: >
+      In CoffeeScript, `for` loops automatically accumulate and return arrays. If a function is performing
+      mutations, side effects, or void operations, add an explicit trailing `return` (returning undefined)
+      so internal loop results or builder objects are not inadvertently leaked.
 
 - id: "composition-and-state"
   title: "Prefer Point-Free or State-Reducing Composition"
@@ -165,11 +136,29 @@
     Flag state accumulation across loose temporary variables (`part1 = ...`, `part2 = ...`, `result = part1 + part2`)
     used solely to satisfy line-length constraints. Prefer point-free composition, state-reducing pipelines,
     or narrative decomposition into cohesive helper functions, methods, or getters.
+    Reference: graph/coffeescript/composition-and-state.md
   fix:
     prompt: >
       Avoid accumulating intermediate state across loose local variables. Use narrative decomposition
       to extract cohesive sub-expressions into named helper functions, methods, or getters. For data
       transformations, prefer point-free unary composition or pipelines threading a single state context accumulator.
+      Reference: graph/coffeescript/composition-and-state.md
+
+# Stage 3: Contract Boundaries & Types (Establishing interface contracts)
+
+- id: "contract-boundary-enforcement"
+  title: "Contract-Based Boundary Enforcement"
+  description: >
+    Ensure preconditions are strictly enforced at public external boundaries (CLI arguments, HTTP endpoints, file I/O)
+    where callers are untrusted. Preconditions must fail fast by throwing an explicit Error rather than returning fallback defaults.
+    Internal pure functions and combinators assume and trust that upstream contracts are satisfied, avoiding redundant internal defensive checks.
+    Reference: graph/dashkite-concepts/concept-contract-based-design.md
+  fix:
+    prompt: >
+      Validate preconditions strictly at public entry points (CLI arguments, HTTP endpoints, file I/O).
+      At public boundaries, throw an explicit Error on invalid input; NEVER return silent fallback values (`null`, `false`, `0`, `{}`).
+      Internal functions must assume upstream contract compliance without redundant defensive guards.
+      Reference: graph/dashkite-concepts/concept-contract-based-design.md
 
 - id: "type-classes-and-dispatch"
   title: "Type Classes and Generic Dispatch"
@@ -177,7 +166,45 @@
     Flag ad-hoc objects and scattered ad-hoc property checks (`if x.foo && x.bar`). Group related structural
     data into type classes (plain data objects defining structural shape without methods, akin to C++ structs)
     and use `@dashkite/generic` for typed polymorphic dispatchers.
+    Reference: graph/coffeescript/type-classes-and-dispatch.md
   fix:
     prompt: >
       Encapsulate domain data shapes into type classes (struct-like plain data objects without methods).
       Replace ad-hoc property checking with typed polymorphic dispatchers via `@dashkite/generic`.
+      Reference: graph/coffeescript/type-classes-and-dispatch.md
+
+# Stage 4: Semantic Cleanliness & Error Policy (Operates on established contracts)
+
+- id: "superfluous-defensive-checks"
+  title: "Superfluous Defensive Checks"
+  description: >
+    Identify defensive checks in internal code that duplicate boundary validation or mask logic errors
+    with silent fallback values (e.g. `return null if !obj?` or `if !invoice then return 0`) instead of failing fast.
+    Do NOT flag essential boundary preconditions (which must throw) or core domain state checks (e.g. checking
+    if an optional resource or state machine transition exists). If removing a check exposes an ambiguous contract
+    or breaks method lifecycle semantics, emit severity="needs-review" for developer intervention.
+    Reference: graph/dashkite-concepts/concept-contract-based-design.md
+  fix:
+    prompt: >
+      Remove redundant defensive nil checks and fallback masking in internal functions on trusted paths.
+      Operate on contract trust for internal helpers. If an argument is genuinely invalid at a public
+      boundary, fail fast with an explicit Error. Do NOT remove valid domain state checks.
+      If resolving the check requires altering public method contracts or exposes ambiguous lifecycle state,
+      emit severity="needs-review" so a developer can intervene.
+      Reference: graph/dashkite-concepts/concept-contract-based-design.md
+
+- id: "error-handling"
+  title: "Error Handling and Exception Swallowing"
+  description: >
+    Flag code throwing primitive strings instead of Error instances, or try/catch blocks that silently swallow
+    exceptions or return fallback defaults (`null`, `false`, `{}`) instead of propagating, logging, or surfacing
+    the failure. Flag speculative keyword or substring matching on `error.message` (e.g. `msg.includes "temporary"`).
+    Base error handling and retry decisions on structured data (status codes, error codes, error types) rather than keyword fishing.
+    Reference: graph/coffeescript/error-handling.md
+  fix:
+    prompt: >
+      Ensure all thrown values are Error instances rather than primitive strings. In try/catch blocks,
+      never silently swallow exceptions or return fallback defaults (`null`, `false`, `{}`) unless explicitly
+      mandated. For error inspection and classification, inspect structured error attributes (`error.code`,
+      `error.status`, `error.type`) rather than substring scraping on `error.message`.
+      Reference: graph/coffeescript/error-handling.md
