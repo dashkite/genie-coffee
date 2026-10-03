@@ -6,9 +6,13 @@ import chalk from "chalk"
 import {
   buildIssuesXml
   buildAuditFixPrompt
-  extractFixedCode
-  extractEscalation
 } from "./audit-fix"
+import {
+  parseAgentResponse
+  ProtocolViolationError
+  PlaceholderEchoError
+  InvalidCoordinateError
+} from "./audit-response"
 
 TRANSIENT_NETWORK_CODES = [
   "ETIMEDOUT"
@@ -158,17 +162,6 @@ checkDiskChanges = ( filePath, originalContent ) ->
   diskContent = fs.readFileSync filePath, "utf8"
   if diskContent != originalContent then diskContent else null
 
-applyCodeChanges = ( filePath, response, originalContent ) ->
-  fixedCode = extractFixedCode response, originalContent
-  if ( fixedCode? ) && ( fixedCode != originalContent )
-    fs.writeFileSync filePath, fixedCode, "utf8"
-    return fixedCode
-  null
-
-resolveFixedContent = ( filePath, response, originalContent ) ->
-  ( checkDiskChanges filePath, originalContent ) ?
-    ( applyCodeChanges filePath, response, originalContent )
-
 assertNoDeniedActions = ( deniedActions ) ->
   if deniedActions.length == 0
     return
@@ -234,16 +227,40 @@ class AuditFixer
   _executeFix: ( filePath, rule, issues ) ->
     guardRecursion()
     content = fs.readFileSync filePath, "utf8"
+    lineCount = ( content.split "\n" ).length
     parsed = await @_runAgentFix filePath, content, rule, issues
-    escalation = extractEscalation parsed.response
-    if escalation?
-      escalationError = new Error escalation
+
+    diskContent = checkDiskChanges filePath, content
+    if diskContent?
+      return diskContent
+
+    options =
+      filePath: filePath
+      lineCount: lineCount
+
+    responseResult = null
+    try
+      responseResult = parseAgentResponse parsed.response, options
+    catch parseError
+      forensics = @_extractTranscriptForensics parsed.conversationId
+      if ( parsed.deniedActions?.length > 0 ) ||
+         forensics?.deniedCommand? ||
+         forensics?.error? ||
+         forensics?.testFailure?
+        assertFixSucceeded parsed.deniedActions, forensics, parsed.response
+      throw parseError
+
+    if responseResult?.type == "escalation"
+      escalationError = new Error responseResult.message
       escalationError.isNeedsReview = true
       escalationError.severity = "needs-review"
+      escalationError.line = responseResult.line
       throw escalationError
-    fixed = resolveFixedContent filePath, parsed.response, content
-    if fixed?
-      return fixed
+
+    if ( responseResult?.type == "fixed_code" ) && ( responseResult.code != content )
+      fs.writeFileSync filePath, responseResult.code, "utf8"
+      return responseResult.code
+
     forensics = @_extractTranscriptForensics parsed.conversationId
     assertFixSucceeded parsed.deniedActions, forensics, parsed.response
 
@@ -251,5 +268,8 @@ export {
   AuditFixer
   isTransientError
   extractForensicsFromTranscript
+  ProtocolViolationError
+  PlaceholderEchoError
+  InvalidCoordinateError
 }
 export default AuditFixer

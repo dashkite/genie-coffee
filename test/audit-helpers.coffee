@@ -94,4 +94,13 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     cleanCode = "<fixed_code>\nx = 1\n</fixed_code>"
     assert.equal ( extractEscalation cleanCode ), null
 
+  test "extractEscalation parses new escalation tag with line attribute", ->
+    escalationOutput = """
+      <escalation line="15">
+        <message>Ambiguous lifecycle hook contract requires developer decision.</message>
+      </escalation>
+    """
+    result = extractEscalation escalationOutput
+    assert.equal result, "Ambiguous lifecycle hook contract requires developer decision."
+
 ]

@@ -115,111 +115,111 @@ groupIssuesByRule = ( issues ) ->
     appendIssueToGroup groupsMap, issue
   Array.from groupsMap.values()
 
+import {
+  parseFixedCode as parseFixedCodeFromResponse
+  parseEscalation as parseEscalationFromResponse
+  parseAgentResponse
+} from "./audit-response"
+
 mandatoryInstructionsTemplate = """
-Mandatory Instructions & Alternatives:
-1. Surgical Refactoring Scope:
+<mandatory_instructions>
+1. Surgical Scope:
    Focus strictly and exclusively on %FILE_PATH%.
-   Do NOT re-read the file if target lines and context are already
-   provided above.
-   Do NOT inspect commit history (`git log`).
-   Do NOT search unrelated files or other directories (`git grep`).
-   All required rule details and context are provided above.
+   Do NOT re-read the file if target lines and context are already provided in <detected_issues> or <original_source>.
+   Do NOT inspect commit history (`git log`) or search other directories (`git grep`).
 2. Headless Sandbox Enforcement:
-   Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`,
-   `find`, `rm`) are strictly blocked and will cause immediate session
-   abortion.
-3. Use ONLY the following sanctioned tools and workflows:
-   - Inspecting code: Target coordinates are already provided above. Only call
-     `view_file` (with StartLine/EndLine) if you need broader
-     unprovided context.
-     NEVER run scripts to count or measure lines.
-   - Editing code: Apply edits directly to %FILE_PATH% using
-     `replace_file_content` or `write_to_file`. NEVER use `sed`, `awk`,
-     or bash scripts.
-   - Status & diffs: When `replace_file_content` succeeds, your edit has
-     been applied. Do NOT call `git diff` or `git status` solely to
-     re-verify successful edits.
-   - Deleting files during decomposition: Use `npx rm-repo-file <path>`.
-     NEVER use `rm`, `rm -rf`, or `unlink`.
-   - Regression verification: Run `pnpm test` ONCE after making your edits to
-     confirm tests pass. Do NOT run `genie audit` or `genie lint` recursively.
-   - Reactive command execution: When executing `pnpm test`, if the command
-     is sent to the background as a task, DO NOT poll with
-     `manage_task status`, DO NOT schedule timers, and DO NOT inspect logs.
-     Cease calling tools immediately; the system will automatically resume
-     execution when the command completes.
-4. Escalation to Developer:
-   If resolving the violation requires altering public interface contracts,
-   or requires resolving ambiguous domain state or lifecycle semantics, do NOT
-   make speculative edits. Instead, output:
-   <issue severity="needs-review">
+   Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`, `rm`) are strictly blocked and will abort the session.
+3. Sanctioned Tools & Workflows:
+   - Editing code: Apply edits directly to %FILE_PATH% using `replace_file_content` or `write_to_file`. NEVER use `sed`, `awk`, or bash scripts.
+   - Status & diffs: When `replace_file_content` succeeds, your edit is applied. Do NOT call `git diff` or `git status` solely to re-verify successful edits.
+   - Deleting files during decomposition: Use `npx rm-repo-file <path>`. NEVER use `rm`, `rm -rf`, or `unlink`.
+   - Regression verification: Run `pnpm test` ONCE after completing your edits to confirm tests pass.
+   - Reactive command execution: If `pnpm test` runs as a background task, DO NOT poll with `manage_task status`, DO NOT schedule timers, and DO NOT inspect logs. Cease calling tools immediately; the messaging system will resume execution when the command completes.
+4. Output Contract:
+   You MUST terminate your response with EXACTLY ONE of the following two outcomes:
+
+   [OUTCOME 1: Code Remediation via Response]
+   If you did not apply edits via tools, output the complete updated CoffeeScript source:
+   <fixed_code>
+   # Complete, updated CoffeeScript source
+   </fixed_code>
+
+   [OUTCOME 2: Developer Escalation]
+   If resolving the violation is fundamentally ambiguous, breaks public interface contracts, or requires redesigning architectural lifecycle/state machines, do NOT make speculative edits. Instead, halt and emit:
+   <escalation line="<line_number_where_issue_arises>">
      <message>
-       Explanation of the architectural question for developer review
+       [Provide a detailed, concrete explanation of why human intervention is needed. If multiple lines are affected, identify them explicitly.]
      </message>
-   </issue>
-5. Output format:
-   If code changes were made, output ONLY the complete updated CoffeeScript
-   source code enclosed in <fixed_code> and </fixed_code> tags.
-   If escalating, output ONLY the <issue severity="needs-review"> tag above.
-6. Do NOT include conversational preamble or markdown backticks outside
-   the tags.
+   </escalation>
+
+   CRITICAL CONSTRAINTS:
+   - NEVER output literal placeholder text such as "Explanation of...", "Why developer intervention is required", or "[Provide a detailed...]".
+   - State your actual technical findings and the specific line number where the conflict arises.
+   - Do NOT include conversational preamble outside the tags.
+   - Any response containing neither valid tool modifications, <fixed_code>, nor <escalation> violates the output contract.
+</mandatory_instructions>
 """
-
-formatPromptHeader = ( filePath, ruleTitle, issuesXml ) ->
-  """
-  [SYSTEM BACKGROUND ALIGNMENT]
-  The continuous alignment loop detected the following issues on #{ filePath }
-  for rule: "#{ ruleTitle }":
-
-  #{ issuesXml }
-  """
 
 formatRemediationBlock = ( rule ) ->
   if !rule?.fix?.prompt?
     return ""
-  "\n\nRemediation Guidance:\n#{ rule.fix.prompt.trim() }"
+  """
 
-formatGuidelineSection = ( rule ) ->
-  "Guideline:\n#{ rule.description.trim() }#{ formatRemediationBlock rule }"
+    <remediation_guidance>
+      Remediation Guidance:
+      #{ rule.fix.prompt.trim() }
+    </remediation_guidance>
+  """
+
+formatRuleSpecification = ( rule ) ->
+  remediation = formatRemediationBlock rule
+  """
+  <rule_specification>
+    <title>#{ rule.title }</title>
+    <description>
+      #{ rule.description.trim() }
+    </description>#{ remediation }
+  </rule_specification>
+  """
+
+formatDetectedIssues = ( issuesXml ) ->
+  """
+  <detected_issues>
+  #{ issuesXml }
+  </detected_issues>
+  """
 
 formatSourceSection = ( filePath, input ) ->
   """
-  Original CoffeeScript source:
-
+  <original_source path="#{ filePath }">
   #{ input }
-
-  Refactor #{ filePath } to resolve all identified issues for this
-  rule while strictly preserving required functionality and adhering
-  to Dashkite coding guidelines.
+  </original_source>
   """
 
 formatMandatoryInstructions = ( filePath ) ->
   mandatoryInstructionsTemplate.replace /%FILE_PATH%/g, filePath
 
 buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
-  header = formatPromptHeader filePath, rule.title, issuesXml
-  guidelines = formatGuidelineSection rule
+  lineCount = input?.split( "\n" ).length ? 0
+  header = """
+  <audit_task type="remediation">
+    <target_file path="#{ filePath }" lines="#{ lineCount }" />
+  """
+  ruleSpec = formatRuleSpecification rule
+  issuesBlock = formatDetectedIssues issuesXml
   source = formatSourceSection filePath, input
   instructions = formatMandatoryInstructions filePath
-  [ header, guidelines, source, instructions ].join "\n\n"
+  footer = "</audit_task>"
+
+  [ header, ruleSpec, issuesBlock, source, instructions, footer ].join "\n\n"
 
 extractFixedCode = ( stdout, fallbackInput ) ->
-  match = stdout?.match /<fixed_code>([\s\S]*?)<\/fixed_code>/
-  fixedCode = match?[ 1 ]?.trim()
-  if !fixedCode?
-    fenceMatch = stdout?.match /```(?:coffeescript|coffee)?\n([\s\S]*?)```/
-    fixedCode = fenceMatch?[ 1 ]?.trim()
-  fixedCode ? fallbackInput
+  parsed = parseFixedCodeFromResponse stdout
+  parsed?.code ? fallbackInput
 
 extractEscalation = ( stdout ) ->
-  match = stdout?.match ///
-    <issue[^>]*severity=["']needs-review["'][^>]*>
-    [\s\S]*?
-    <message>([\s\S]*?)<\/message>
-  ///
-  if match?
-    return match[ 1 ].trim()
-  null
+  parsed = parseEscalationFromResponse stdout
+  parsed?.message ? null
 
 export {
   auditGuidelineByCode
@@ -230,4 +230,5 @@ export {
   buildAuditFixPrompt
   extractFixedCode
   extractEscalation
+  parseAgentResponse
 }

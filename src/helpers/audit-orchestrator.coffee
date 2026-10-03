@@ -4,7 +4,10 @@ import chalk from "chalk"
 import { Path } from "@dashkite/masonry-targets/helpers"
 import { getRepoStateHash } from "./repo-state"
 import { AuditChecker } from "./audit-checker"
-import { AuditFixer } from "./audit-fixer"
+import {
+  AuditFixer
+  ProtocolViolationError
+} from "./audit-fixer"
 import report from "./report"
 
 discoverTargetFiles = ( targets, PathHelper = Path ) ->
@@ -147,7 +150,8 @@ class AuditOrchestrator
           file: file
           rule: rule.title ? rule.id ? rule.codes?[ 0 ]
           issue: reviewIssue
-        console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file } [#{ unresolvedIssue.rule }]:"
+        lineDisplay = if reviewIssue.line? then " (line #{ reviewIssue.line })" else ""
+        console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ unresolvedIssue.rule }]:"
         console.warn chalk.yellow "  #{ reviewIssue.message }"
         break
 
@@ -170,14 +174,28 @@ class AuditOrchestrator
       catch fixError
         if fixError.isNeedsReview || ( fixError.severity == "needs-review" )
           exitReason = "escalation-needs-review"
+          line = fixError.line ? ( if issueList.length == 1 then issueList[ 0 ].line else undefined )
           unresolvedIssue =
             file: file
             rule: ruleTitle
             issue:
               severity: "needs-review"
               message: fixError.message
-          console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file } [#{ ruleTitle }]:"
+              line: line
+          lineDisplay = if line? then " (line #{ line })" else ""
+          console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ ruleTitle }]:"
           console.warn chalk.yellow "  #{ fixError.message }"
+          break
+
+        if ( fixError instanceof ProtocolViolationError ) ||
+           ( fixError.name in [ "ProtocolViolationError", "PlaceholderEchoError", "InvalidCoordinateError" ] )
+          exitReason = "protocol-violation"
+          unresolvedIssue =
+            file: file
+            rule: ruleTitle
+            issue: issueList[ 0 ]
+            error: fixError.message
+          console.error chalk.red "Agent violated protocol on #{ file } [#{ ruleTitle }]#{ lineInfo }: #{ fixError.message }"
           break
 
         exitReason = "fix-error"

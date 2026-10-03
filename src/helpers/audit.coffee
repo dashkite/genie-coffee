@@ -37,11 +37,12 @@ buildAuditPrompt = ( numberedCode, filePath, rule ) ->
     [
       {
         "line": 42,
-        "message": "Explanation of architectural question for developer review",
+        "message": "<Describe specific contract ambiguity or architectural question>",
         "severity": "needs-review"
       }
     ]
 
+    CRITICAL: DO NOT copy literal placeholder text such as "<Describe specific contract ambiguity...>". State your actual technical findings.
     Only output the raw JSON array. Do NOT include markdown code blocks, explanations, or conversational text.
     If there are no violations, output exactly: []
   """

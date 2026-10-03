@@ -79,9 +79,13 @@ Mandatory Alternatives Matrix:
    - If resolving the violation requires altering public interface contracts,
      or requires resolving ambiguous domain state or lifecycle semantics, DO NOT
      guess or make speculative edits. Instead, halt and emit:
-     <issue severity="needs-review">
-       <message>Explanation of why developer intervention is required</message>
-     </issue>
+     <escalation line="<line_number_if_applicable>">
+       <message>
+         <Detailed description of why human intervention is needed. If multiple lines are affected, identify them explicitly.>
+       </message>
+     </escalation>
+   - CRITICAL: NEVER output literal placeholder text such as "Explanation of..." or "<Detailed description...>".
+   - State your actual technical findings and the specific line number where the conflict arises.
 """
 
 installAgentProfile = ( projectRoot ) ->

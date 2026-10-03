@@ -16,6 +16,7 @@ import auditCacheTests from "./audit-cache"
 import auditCheckerTests from "./audit-checker"
 import auditConvergenceTests from "./audit-convergence"
 import auditHelpersTests from "./audit-helpers"
+import auditResponseTests from "./audit-response"
 # import auditOrchestratorTests from "./audit-orchestrator"
 
 do ->
@@ -40,6 +41,7 @@ do ->
     auditCheckerTests
     auditConvergenceTests
     auditHelpersTests
+    auditResponseTests
     # auditOrchestratorTests
     lintRulesTests
     lintFixesTests
