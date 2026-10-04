@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "type": "integer",
+            "description": "1-indexed line number where the issue occurs."
+          },
+          "message": {
+            "type": "string",
+            "description": "Description of the violation or architectural question."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["warn", "needs-review"],
+            "description": "'warn' for normal rule violation, 'needs-review' if resolving requires developer intervention."
+          }
+        },
+        "required": ["message", "severity"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["issues"],
+  "additionalProperties": false
+}

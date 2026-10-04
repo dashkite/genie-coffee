@@ -140,4 +140,83 @@ export default test "Audit Response Boundary Validation", { targets: [ "#standar
     assert.equal ( parseAgentResponse "" ).type, "empty"
     assert.equal ( parseAgentResponse "   " ).type, "empty"
 
+  test "parseAgentResponse parses structured JSON fixed with code", ->
+    raw = JSON.stringify
+      status: "fixed"
+      code: "a = 1\nb = 2"
+    result = parseAgentResponse raw
+    assert.equal result.type, "fixed_code"
+    assert.equal result.status, "fixed"
+    assert.equal result.code, "a = 1\nb = 2"
+
+  test "parseAgentResponse parses structured JSON fixed without code", ->
+    raw = JSON.stringify
+      status: "fixed"
+    result = parseAgentResponse raw
+    assert.equal result.type, "fixed"
+    assert.equal result.status, "fixed"
+
+  test "parseAgentResponse parses structured JSON escalation", ->
+    raw = JSON.stringify
+      status: "escalation"
+      line: 12
+      message: "Refactoring requires breaking changes to external callers."
+    result = parseAgentResponse raw, lineCount: 50
+    assert.equal result.type, "escalation"
+    assert.equal result.status, "escalation"
+    assert.equal result.line, 12
+    assert.equal result.message, "Refactoring requires breaking changes to external callers."
+
+  test "parseAgentResponse parses structured JSON false-positive", ->
+    raw = JSON.stringify
+      status: "false-positive"
+      line: 30
+      message: "Synchronous file check is part of build orchestration script."
+    result = parseAgentResponse raw, lineCount: 50
+    assert.equal result.type, "false-positive"
+    assert.equal result.status, "false-positive"
+    assert.equal result.line, 30
+    assert.equal result.message, "Synchronous file check is part of build orchestration script."
+
+  test "parseAgentResponse parses markdown fenced JSON", ->
+    raw = """
+      ```json
+      {
+        "status": "false-positive",
+        "line": 5,
+        "message": "Valid CLI invocation."
+      }
+      ```
+    """
+    result = parseAgentResponse raw, lineCount: 20
+    assert.equal result.type, "false-positive"
+    assert.equal result.status, "false-positive"
+    assert.equal result.line, 5
+    assert.equal result.message, "Valid CLI invocation."
+
+  test "parseEscalation preserves nested XML tags without degrading to [object Object]", ->
+    raw = """
+      <escalation line="10">
+        <message>Changing method to return Promise<Array> breaks synchronous caller.</message>
+      </escalation>
+    """
+    result = parseEscalation raw, lineCount: 50
+    assert.equal result.type, "escalation"
+    assert.equal result.line, 10
+    assert ( result.message.includes "Promise" )
+    assert !( result.message.includes "[object Object]" )
+
+  test "parseAgentResponse rejects placeholder text in structured JSON escalation", ->
+    raw = JSON.stringify
+      status: "escalation"
+      line: 10
+      message: "Explanation of the architectural question for developer review"
+    threw = false
+    try
+      parseAgentResponse raw, lineCount: 50
+    catch error
+      threw = true
+      assert ( error instanceof PlaceholderEchoError )
+    assert threw
+
 ]

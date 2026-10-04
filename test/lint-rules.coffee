@@ -194,4 +194,14 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
     ]
     assert.equal clean.filter((v) -> v.code == "avoid-sync-fs").length, 0
 
+    tasksExempt = checkCustomRules [
+      "data = fs.readFileSync \"foo.txt\""
+    ], path: "tasks/build.coffee"
+    assert.equal tasksExempt.filter((v) -> v.code == "avoid-sync-fs").length, 0
+
+    scriptsExempt = checkCustomRules [
+      "data = fs.readFileSync \"foo.txt\""
+    ], path: "scripts/test.coffee"
+    assert.equal scriptsExempt.filter((v) -> v.code == "avoid-sync-fs").length, 0
+
 ]

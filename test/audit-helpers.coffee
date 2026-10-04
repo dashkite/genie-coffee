@@ -1,3 +1,4 @@
+import fs from "node:fs"
 import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
 import {
@@ -5,13 +6,14 @@ import {
   extractForensicsFromTranscript
   assertNoDeniedActions
   parseFixResult
+  resolveFixerSchemaPath
+  formatAgentArguments
 } from "../src/helpers/audit-fixer"
 import {
   buildIssuesXml
   buildAuditFixPrompt
-  extractFixedCode
-  extractEscalation
 } from "../src/helpers/audit-fix"
+import { parseAuditOutput } from "../src/helpers/audit"
 
 export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] }, [
 
@@ -28,6 +30,31 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     """
     forensics = extractForensicsFromTranscript sample
     assert.equal forensics.lastAttemptedCommand, "pnpm run test:audit"
+
+  test "extractForensicsFromTranscript parses denied MCP tool cleanly", ->
+    sample = """
+      {"step_index":1,"status":"ERROR","error":"permission check failed for mcp \\"safe_find/safe_find\\": user denied permission for mcp(safe_find/safe_find)"}
+    """
+    forensics = extractForensicsFromTranscript sample
+    assert.equal forensics.deniedMcpTool, "safe_find/safe_find"
+
+  test "extractForensicsFromTranscript captures lastAttemptedMcpTool from tool_calls", ->
+    sample = """
+      {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"call_mcp_tool","args":{"ServerName":"safe_find","ToolName":"safe_find"}}]}
+    """
+    forensics = extractForensicsFromTranscript sample
+    assert.equal forensics.lastAttemptedMcpTool, "safe_find/safe_find"
+
+  test "assertNoDeniedActions surfaces exact MCP tool from forensics", ->
+    deniedActions = [ { action: "call_mcp_tool", display_name: "CallMcpTool" } ]
+    forensics = lastAttemptedMcpTool: "safe_find/safe_find"
+    error = null
+    try
+      assertNoDeniedActions deniedActions, forensics
+    catch err
+      error = err
+    assert error?
+    assert ( error.message.includes "Fixer attempted denied MCP tool: `safe_find/safe_find`" )
 
   test "assertNoDeniedActions surfaces exact command from forensics when action name is generic", ->
     deniedActions = [ { action: "command", display_name: "RunCommand" } ]
@@ -102,35 +129,53 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     assert ( prompt.includes "Use natural string wrapping across multiple lines." )
     assert ( prompt.includes "<issue/>" )
 
-  test "extractFixedCode extracts code from fixed_code tags and fences", ->
-    tagged = "<fixed_code>\nx = 1\n</fixed_code>"
-    assert.equal ( extractFixedCode tagged, "original" ), "x = 1"
+  test "resolveFixerSchemaPath locates canonical audit-fix-response.json schema", ->
+    schemaPath = resolveFixerSchemaPath()
+    assert fs.existsSync schemaPath
+    content = fs.readFileSync schemaPath, "utf8"
+    schema = JSON.parse content
+    assert.equal schema.type, "object"
+    assert ( "false-positive" in schema.properties.status.enum )
 
-    fenced = "```coffeescript\ny = 2\n```"
-    assert.equal ( extractFixedCode fenced, "original" ), "y = 2"
+  test "formatAgentArguments includes --json-schema argument pointing to valid schema", ->
+    args = formatAgentArguments "audit-fix", "prompt text"
+    assert ( "--json-schema" in args )
+    index = args.indexOf "--json-schema"
+    assert fs.existsSync args[ index + 1 ]
 
-    fallback = "No code provided"
-    assert.equal ( extractFixedCode fallback, "original" ), "original"
+  test "parseAuditOutput parses structured JSON object with issues array", ->
+    raw = JSON.stringify
+      issues: [
+        { line: 42, message: "Violation of contract", severity: "warn" }
+        { line: 55, message: "Ambiguity", severity: "needs-review" }
+      ]
+    issues = parseAuditOutput raw, "test-rule"
+    assert.equal issues.length, 2
+    assert.equal issues[ 0 ].line, 42
+    assert.equal issues[ 0 ].code, "test-rule"
+    assert.equal issues[ 0 ].message, "Violation of contract"
+    assert.equal issues[ 0 ].severity, "warn"
+    assert.equal issues[ 1 ].line, 55
+    assert.equal issues[ 1 ].severity, "needs-review"
 
-  test "extractEscalation parses needs-review message and returns null otherwise", ->
-    escalationOutput = """
-      <issue severity="needs-review">
-        <message>Requires redesigning interface contract for cache teardown.</message>
-      </issue>
+  test "parseAuditOutput parses markdown fenced JSON object", ->
+    raw = """
+      ```json
+      {
+        "issues": [
+          { "line": 10, "message": "Fenced issue", "severity": "warn" }
+        ]
+      }
+      ```
     """
-    result = extractEscalation escalationOutput
-    assert.equal result, "Requires redesigning interface contract for cache teardown."
+    issues = parseAuditOutput raw, "test-rule"
+    assert.equal issues.length, 1
+    assert.equal issues[ 0 ].line, 10
+    assert.equal issues[ 0 ].message, "Fenced issue"
 
-    cleanCode = "<fixed_code>\nx = 1\n</fixed_code>"
-    assert.equal ( extractEscalation cleanCode ), null
-
-  test "extractEscalation parses new escalation tag with line attribute", ->
-    escalationOutput = """
-      <escalation line="15">
-        <message>Ambiguous lifecycle hook contract requires developer decision.</message>
-      </escalation>
-    """
-    result = extractEscalation escalationOutput
-    assert.equal result, "Ambiguous lifecycle hook contract requires developer decision."
+  test "parseAuditOutput returns empty array for empty issues object or empty array", ->
+    assert.equal ( parseAuditOutput '{"issues":[]}', "test-rule" ).length, 0
+    assert.equal ( parseAuditOutput "[]", "test-rule" ).length, 0
+    assert.equal ( parseAuditOutput "", "test-rule" ).length, 0
 
 ]

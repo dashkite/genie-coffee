@@ -107,9 +107,10 @@ checkBlockRules = ( lines ) ->
     severity: issue.severity
     code: issue.code
 
-checkCustomRules = ( lines ) ->
+checkCustomRules = ( lines, options = {} ) ->
   input = if Array.isArray lines then lines.join "\n" else lines ? ""
-  issues = evaluate { input }, rulesConfig.filter ( r ) ->
+  context = Object.assign { input }, options
+  issues = evaluate context, rulesConfig.filter ( r ) ->
     r.id != "incidental-comprehension-return"
   issues.map ( issue ) ->
     line: issue.line

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises"
+import fsSync from "node:fs"
 import path from "node:path"
 import os from "node:os"
 import execa from "execa"
@@ -25,6 +26,10 @@ DENIED_PATTERN_A =
   /permission check failed for unsandboxed "([\s\S]*?)":/
 DENIED_PATTERN_B =
   /user denied permission to run command:\n([\s\S]*?)\n/
+DENIED_PATTERN_MCP_A =
+  /permission check failed for mcp "([^"]+)":/
+DENIED_PATTERN_MCP_B =
+  /user denied permission for mcp\(([^)]+)\)/
 
 isTransientStatusCode = ( status ) ->
   numericStatus = Number status
@@ -72,9 +77,27 @@ extractCommandFromToolCalls = ( toolCalls ) ->
         return cleaned
   null
 
+extractMcpToolFromToolCalls = ( toolCalls ) ->
+  if !toolCalls? || !Array.isArray toolCalls
+    return null
+  for call in toolCalls
+    if call.name == "call_mcp_tool"
+      server = call.args?.ServerName
+      tool = call.args?.ToolName
+      if server? && tool?
+        return "#{ server }/#{ tool }"
+    else if call.name?.startsWith "mcp_"
+      return call.name
+  null
+
 extractDeniedCommand = ( errorMessage ) ->
   match = ( errorMessage.match DENIED_PATTERN_A ) ?
     ( errorMessage.match DENIED_PATTERN_B )
+  match?[ 1 ]?.trim()
+
+extractDeniedMcpTool = ( errorMessage ) ->
+  match = ( errorMessage.match DENIED_PATTERN_MCP_A ) ?
+    ( errorMessage.match DENIED_PATTERN_MCP_B )
   match?[ 1 ]?.trim()
 
 isCommandFailure = ( stepContent ) ->
@@ -95,18 +118,31 @@ updateForensicsFromStep = ( forensics, step ) ->
   if step.error?
     command = extractDeniedCommand step.error
     forensics.deniedCommand = command if command?
+    mcpTool = extractDeniedMcpTool step.error
+    forensics.deniedMcpTool = mcpTool if mcpTool?
     forensics.stepError ?= ( step.error.split "\n" )[ 0 ]
   if isCommandFailure step.content
     forensics.testFailure ?= ( step.content.slice 0, 200 ).trim()
   if step.tool_calls?
     toolCommand = extractCommandFromToolCalls step.tool_calls
     forensics.lastAttemptedCommand = toolCommand if toolCommand?
+    mcpTool = extractMcpToolFromToolCalls step.tool_calls
+    forensics.lastAttemptedMcpTool = mcpTool if mcpTool?
 
 formatForensicsResult = ( forensics ) ->
-  { deniedCommand, lastAttemptedCommand, stepError, testFailure } = forensics
+  {
+    deniedCommand
+    deniedMcpTool
+    lastAttemptedCommand
+    lastAttemptedMcpTool
+    stepError
+    testFailure
+  } = forensics
   result = {}
   result.deniedCommand = deniedCommand if deniedCommand?
+  result.deniedMcpTool = deniedMcpTool if deniedMcpTool?
   result.lastAttemptedCommand = lastAttemptedCommand if lastAttemptedCommand?
+  result.lastAttemptedMcpTool = lastAttemptedMcpTool if lastAttemptedMcpTool?
   result.error = stepError if stepError?
   result.testFailure = testFailure if testFailure?
   if ( Object.keys result ).length > 0 then result else null
@@ -114,7 +150,9 @@ formatForensicsResult = ( forensics ) ->
 extractForensicsFromTranscript = ( content ) ->
   forensics =
     deniedCommand: null
+    deniedMcpTool: null
     lastAttemptedCommand: null
+    lastAttemptedMcpTool: null
     stepError: null
     testFailure: null
   for line in content.trim().split "\n"
@@ -161,13 +199,26 @@ buildFixPrompt = ( filePath, content, rule, issues ) ->
   issuesXml = buildIssuesXml issues, filePath
   buildAuditFixPrompt filePath, content, rule, issuesXml
 
-formatAgentArguments = ( agent, prompt ) ->
-  [
+resolveFixerSchemaPath = ->
+  candidates = [
+    path.join __dirname, "schemas", "audit-fix-response.json"
+    path.join __dirname, "..", "src", "helpers", "schemas", "audit-fix-response.json"
+  ]
+  for candidate in candidates
+    if fsSync.existsSync candidate
+      return candidate
+  candidates[ 0 ]
+
+formatAgentArguments = ( agent, prompt, schemaPath = resolveFixerSchemaPath() ) ->
+  args = [
     "--agent", agent
     "--mode", "accept-edits"
     "--output-format", "json"
-    "--print", prompt
   ]
+  if schemaPath? && fsSync.existsSync schemaPath
+    args.push "--json-schema", schemaPath
+  args.push "--print", prompt
+  args
 
 isStreamInterruptedMessage = ( text ) ->
   if !text? || typeof text != "string"
@@ -235,7 +286,18 @@ resolveDeniedCommand = ( action, forensics ) ->
   forensics?.deniedCommand ? forensics?.lastAttemptedCommand ?
     cleanCommandString action.command ? action.args?.CommandLine
 
-formatDeniedActionMessage = ( action, deniedCommand ) ->
+resolveDeniedMcpTool = ( action, forensics ) ->
+  toolCall = if action.action == "call_mcp_tool"
+    "#{ action.args?.ServerName }/#{ action.args?.ToolName }"
+  else
+    null
+  forensics?.deniedMcpTool ? forensics?.lastAttemptedMcpTool ?
+    action.mcp ? action.tool ? toolCall
+
+formatDeniedActionMessage = ( action, deniedCommand, deniedMcpTool ) ->
+  if deniedMcpTool?
+    return "Fixer attempted denied MCP tool: `#{ deniedMcpTool }`. " +
+      "Action was blocked by the sandbox."
   if deniedCommand?
     return "Fixer attempted denied command: `#{ deniedCommand }`. " +
       "Action was blocked by the sandbox."
@@ -248,7 +310,8 @@ assertNoDeniedActions = ( deniedActions, forensics ) ->
     return
   action = deniedActions[ 0 ]
   deniedCommand = resolveDeniedCommand action, forensics
-  throw new Error formatDeniedActionMessage action, deniedCommand
+  deniedMcpTool = resolveDeniedMcpTool action, forensics
+  throw new Error formatDeniedActionMessage action, deniedCommand, deniedMcpTool
 
 assertForensicsOutput = ( forensics ) ->
   if !forensics?
@@ -266,6 +329,9 @@ assertChangesProduced = ( response ) ->
   throw new Error "Fixer produced no changes on disk and emitted no code."
 
 assertFixSucceeded = ( deniedActions, forensics, response ) ->
+  if forensics?.deniedMcpTool?
+    throw new Error "Fixer attempted denied MCP tool: " +
+      "`#{ forensics.deniedMcpTool }`. Action was blocked by the sandbox."
   if forensics?.deniedCommand?
     throw new Error "Fixer attempted denied command: " +
       "`#{ forensics.deniedCommand }`. Action was blocked by the sandbox."
@@ -275,6 +341,7 @@ assertFixSucceeded = ( deniedActions, forensics, response ) ->
 
 handleResponseParseError = ( parsed, forensics, parseError ) ->
   hasFailure = ( parsed.deniedActions?.length > 0 ) ||
+    forensics?.deniedMcpTool? ||
     forensics?.deniedCommand? ||
     forensics?.error? ||
     forensics?.testFailure?
@@ -345,6 +412,8 @@ class AuditFixer
     lineCount = ( content.split "\n" ).length
     result = await @_parseResponse parsed, filePath, lineCount
     assertNotEscalation result
+    if ( result?.type == "false-positive" ) || ( result?.status == "false-positive" )
+      return result
     fixedCode = await applyFixedCode filePath, content, result
     if fixedCode?
       return fixedCode
@@ -354,6 +423,18 @@ class AuditFixer
     guardRecursion()
     content = await fs.readFile filePath, "utf8"
     parsed = await @_runAgentFix filePath, content, rule, issues
+    lineCount = ( content.split "\n" ).length
+    responseResult = null
+    try
+      responseResult = await @_parseResponse parsed, filePath, lineCount
+    catch parseError
+      responseResult = null
+
+    if responseResult?
+      assertNotEscalation responseResult
+      if ( responseResult.type == "false-positive" ) || ( responseResult.status == "false-positive" )
+        return responseResult
+
     diskContent = await checkDiskChanges filePath, content
     if diskContent?
       return diskContent
@@ -369,5 +450,7 @@ export {
   InvalidCoordinateError
   parseFixResult
   isStreamInterruptedMessage
+  resolveFixerSchemaPath
+  formatAgentArguments
 }
 export default AuditFixer

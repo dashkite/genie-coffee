@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["fixed", "escalation", "false-positive"],
+      "description": "Remediation outcome: 'fixed' if code was modified, 'escalation' if human review is needed, or 'false-positive' if the code complies or is exempt."
+    },
+    "line": {
+      "type": "integer",
+      "description": "1-indexed line coordinate where the issue arises (for escalation or false-positive)."
+    },
+    "message": {
+      "type": "string",
+      "description": "Detailed explanation for escalations or technical rationale for why an issue is a false positive."
+    },
+    "code": {
+      "type": "string",
+      "description": "Complete updated source code if not applied via tools (optional)."
+    }
+  },
+  "required": ["status"],
+  "additionalProperties": false
+}

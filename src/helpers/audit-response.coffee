@@ -65,6 +65,16 @@ validateLineCoordinate = ( lineAttr, lineCount ) ->
     throw new InvalidCoordinateError "Escalation line #{ line } exceeds file length (#{ lineCount } lines)", { line, lineCount }
   line
 
+extractMessageText = ( rawMessage, blockXml ) ->
+  if typeof rawMessage == "string"
+    return rawMessage
+  if typeof rawMessage == "number"
+    return String rawMessage
+  msgMatch = blockXml.match /<message>([\s\S]*?)<\/message>/i
+  if msgMatch?
+    return msgMatch[ 1 ]
+  ""
+
 parseEscalationTag = ( blockXml, lineCount ) ->
   parsed = xmlParser.parse blockXml
   node = parsed.escalation ? parsed.issue
@@ -74,13 +84,14 @@ parseEscalationTag = ( blockXml, lineCount ) ->
     return null
 
   line = validateLineCoordinate node.line, lineCount
-  rawMessage = node.message ? ( if typeof node == "string" then node else "" )
+  rawMessage = extractMessageText node.message, blockXml
   message = ( String rawMessage ).trim()
 
   if isPlaceholderText message
     throw new PlaceholderEchoError "Agent echoed placeholder prompt text in escalation: \"#{ message }\"", { message, line }
 
   type: "escalation"
+  status: "escalation"
   line: line
   message: message
 
@@ -101,18 +112,71 @@ parseFixedCode = ( rawText ) ->
       String rawCode
     else
       ""
-    return type: "fixed_code", code: codeStr.trim()
+    return type: "fixed_code", status: "fixed", code: codeStr.trim()
 
   fenceMatch = rawText?.match /```(?:coffeescript|coffee)?\n([\s\S]*?)```/
   if fenceMatch?
-    return type: "fixed_code", code: fenceMatch[ 1 ].trim()
+    return type: "fixed_code", status: "fixed", code: fenceMatch[ 1 ].trim()
 
   null
+
+parseJsonFixResponse = ( rawText, options = {} ) ->
+  cleaned = rawText.trim()
+  fenceMatch = cleaned.match /```(?:json)?\n?([\s\S]*?)```/
+  if fenceMatch?
+    cleaned = fenceMatch[ 1 ].trim()
+  if !( ( cleaned.startsWith "{" ) && ( cleaned.endsWith "}" ) )
+    return null
+  try
+    parsed = JSON.parse cleaned
+    return null if !parsed? || typeof parsed != "object" || Array.isArray parsed
+    return null if !parsed.status?
+
+    switch parsed.status
+      when "fixed"
+        if parsed.code? && typeof parsed.code == "string"
+          type: "fixed_code"
+          status: "fixed"
+          code: parsed.code.trim()
+        else
+          type: "fixed"
+          status: "fixed"
+
+      when "escalation"
+        line = validateLineCoordinate parsed.line, options.lineCount
+        rawMsg = parsed.message ? ""
+        message = ( String rawMsg ).trim()
+        if isPlaceholderText message
+          throw new PlaceholderEchoError "Agent echoed placeholder prompt text in escalation: \"#{ message }\"", { message, line }
+        type: "escalation"
+        status: "escalation"
+        line: line
+        message: message
+
+      when "false-positive"
+        line = validateLineCoordinate parsed.line, options.lineCount
+        rawMsg = parsed.message ? ""
+        message = ( String rawMsg ).trim()
+        type: "false-positive"
+        status: "false-positive"
+        line: line
+        message: message
+
+      else
+        null
+  catch error
+    if ( error instanceof ProtocolViolationError )
+      throw error
+    null
 
 parseAgentResponse = ( rawText, options = {} ) ->
   trimmed = rawText?.trim() ? ""
   if !trimmed
     return type: "empty"
+
+  jsonResult = parseJsonFixResponse trimmed, options
+  if jsonResult?
+    return jsonResult
 
   escalation = parseEscalation trimmed, options
   if escalation?
@@ -126,6 +190,7 @@ parseAgentResponse = ( rawText, options = {} ) ->
 
 export {
   parseAgentResponse
+  parseJsonFixResponse
   parseEscalation
   parseFixedCode
   isPlaceholderText

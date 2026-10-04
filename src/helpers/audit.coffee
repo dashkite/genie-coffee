@@ -56,6 +56,29 @@ parseAuditOutput = ( output, ruleCode ) ->
   if fenceMatch?
     cleanOutput = fenceMatch[ 1 ].trim()
 
+  parseItems = ( items ) ->
+    return [] if !Array.isArray items
+    for item in items
+      line = if typeof item.line == "number"
+        item.line
+      else if item.line?
+        parsedLine = parseInt item.line, 10
+        if isNaN parsedLine then undefined else parsedLine
+      else
+        undefined
+      line: line
+      code: ruleCode
+      message: item.message?.trim() ? ""
+      severity: item.severity ? "warn"
+
+  try
+    parsedDirect = JSON.parse cleanOutput
+    if Array.isArray parsedDirect
+      return parseItems parsedDirect
+    if Array.isArray parsedDirect?.issues
+      return parseItems parsedDirect.issues
+  catch
+
   start = cleanOutput.indexOf "["
   end = cleanOutput.lastIndexOf "]"
   if ( start == -1 ) || ( end == -1 ) || ( end < start )
@@ -76,19 +99,7 @@ parseAuditOutput = ( output, ruleCode ) ->
   jsonStr = cleanOutput.slice start, end + 1
   try
     parsed = JSON.parse jsonStr
-    return [] if !Array.isArray parsed
-    for item in parsed
-      line = if typeof item.line == "number"
-        item.line
-      else if item.line?
-        parsedLine = parseInt item.line, 10
-        if isNaN parsedLine then undefined else parsedLine
-      else
-        undefined
-      line: line
-      code: ruleCode
-      message: item.message?.trim() ? ""
-      severity: item.severity ? "warn"
+    parseItems parsed
   catch error
     []
 

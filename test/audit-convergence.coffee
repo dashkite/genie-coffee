@@ -6,6 +6,7 @@ import { test } from "@dashkite/amen"
 import {
   AuditOrchestrator
   evaluateConvergence
+  handleFalsePositive
   resolveEscalationsPath
   readEscalations
   saveEscalations
@@ -66,6 +67,7 @@ export default test "Audit Convergence State Machine", { targets: [ "#standard" 
   test "recordEscalation marks cache as resolved and logs escalation", ->
     tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-record-escalation-"
     tempCache = path.join tempDir, "cache.json"
+    tempEscalations = path.join tempDir, "escalations.json"
     tempFile = path.join tempDir, "sample.coffee"
     fs.writeFileSync tempFile, "x = 1\n", "utf8"
     hash = computeContentHash "x = 1\n"
@@ -78,6 +80,7 @@ export default test "Audit Convergence State Machine", { targets: [ "#standard" 
         targets: {}
         advance: true
         fix: true
+        escalationsPath: tempEscalations
 
       escalation = await orchestrator.recordEscalation tempFile, rule, { line: 1 }, "Test escalation"
       assert.equal escalation.file, tempFile
@@ -88,12 +91,121 @@ export default test "Audit Convergence State Machine", { targets: [ "#standard" 
       await reloadedCache.load()
       assert.equal ( reloadedCache.get hash, "test-rule" ).length, 0
 
-      logEntries = readEscalations resolveEscalationsPath()
+      logEntries = readEscalations tempEscalations
       matching = logEntries.find ( e ) -> e.file == tempFile && e.ruleId == "test-rule"
       assert.notEqual matching, undefined
       assert.equal matching.message, "Test escalation"
     finally
-      clearEscalations resolveEscalationsPath()
+      try
+        fs.rmSync tempDir, recursive: true, force: true
+      catch err
+        # ignore cleanup errors
+
+  test "executeFixStep halts with action stop when advance is false and escalation is encountered", ->
+    tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-halt-test-"
+    tempCache = path.join tempDir, "cache.json"
+    tempEscalations = path.join tempDir, "escalations.json"
+    tempFile = path.join tempDir, "sample.coffee"
+    fs.writeFileSync tempFile, "x = 1\n", "utf8"
+    rule = { id: "rule-1", title: "Rule 1" }
+    violation =
+      file: tempFile
+      rule: rule
+      issues: [ { line: 1, message: "Needs review", severity: "needs-review" } ]
+
+    try
+      orchestrator = new AuditOrchestrator
+        audit: cachePath: tempCache
+        targets: {}
+        advance: false
+        fix: true
+        escalationsPath: tempEscalations
+
+      result = await orchestrator.executeFixStep violation
+      assert.equal result.action, "stop"
+      assert.equal result.exitReason, "escalation-needs-review"
+      assert.equal orchestrator.escalations.length, 1
+      assert.equal orchestrator.fixCount, 0
+    finally
+      try
+        fs.rmSync tempDir, recursive: true, force: true
+      catch err
+        # ignore cleanup errors
+
+  test "executeFixStep continues autonomously when advance is true and escalation is encountered", ->
+    tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-advance-test-"
+    tempCache = path.join tempDir, "cache.json"
+    tempEscalations = path.join tempDir, "escalations.json"
+    tempFile = path.join tempDir, "sample.coffee"
+    fs.writeFileSync tempFile, "x = 1\n", "utf8"
+    rule = { id: "rule-1", title: "Rule 1" }
+    violation =
+      file: tempFile
+      rule: rule
+      issues: [ { line: 1, message: "Needs review", severity: "needs-review" } ]
+
+    try
+      orchestrator = new AuditOrchestrator
+        audit: cachePath: tempCache
+        targets: {}
+        advance: true
+        fix: true
+        escalationsPath: tempEscalations
+
+      result = await orchestrator.executeFixStep violation
+      assert.equal result.action, "continue"
+      assert.equal orchestrator.escalations.length, 1
+      assert.equal orchestrator.fixCount, 0
+    finally
+      try
+        fs.rmSync tempDir, recursive: true, force: true
+      catch err
+        # ignore cleanup errors
+
+  test "handleFalsePositive updates cache, continues autonomously, and does not record escalation", ->
+    tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-fp-test-"
+    tempCache = path.join tempDir, "cache.json"
+    tempEscalations = path.join tempDir, "escalations.json"
+    tempFile = path.join tempDir, "sample.coffee"
+    fs.writeFileSync tempFile, "x = 1\n", "utf8"
+    hash = computeContentHash "x = 1\n"
+    rule = { id: "rule-fp", title: "Rule False Positive" }
+
+    try
+      orchestrator = new AuditOrchestrator
+        audit: cachePath: tempCache
+        targets: {}
+        advance: true
+        fix: true
+        escalationsPath: tempEscalations
+
+      context =
+        file: tempFile
+        rule: rule
+        ruleTitle: "Rule False Positive"
+        issueList: [ { line: 1, message: "Sync fs used in build tool" } ]
+
+      fpResult =
+        type: "false-positive"
+        status: "false-positive"
+        line: 1
+        message: "Legitimate sync fs call in build task"
+
+      result = await handleFalsePositive orchestrator, context, fpResult
+      assert.equal result.action, "continue"
+      assert.equal orchestrator.escalations.length, 0
+      assert.equal orchestrator.fixCount, 0
+
+      # Verify cache was updated so checker will treat as resolved
+      reloadedCache = new AuditCache cachePath: tempCache
+      await reloadedCache.load()
+      assert.equal ( reloadedCache.get hash, "rule-fp" ).length, 0
+
+      # Verify nothing written to escalations.json
+      logEntries = readEscalations tempEscalations
+      matching = logEntries.find ( e ) -> e.file == tempFile && e.ruleId == "rule-fp"
+      assert.equal matching, undefined
+    finally
       try
         fs.rmSync tempDir, recursive: true, force: true
       catch err

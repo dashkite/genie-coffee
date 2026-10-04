@@ -10,26 +10,26 @@ import {
   ProtocolViolationError
 } from "./audit-fixer"
 import report from "./report"
+import defaults from "./defaults"
 
 resolveEscalationsPath = ->
   path.join process.cwd(), ".genie", "coffee", "audit", "escalations.json"
 
 readEscalations = ( filePath = resolveEscalationsPath() ) ->
   try
-    if fs.existsSync filePath
-      raw = fs.readFileSync filePath, "utf8"
-      JSON.parse raw
-    else
-      []
+    unless fs.existsSync filePath
+      return []
+    JSON.parse fs.readFileSync filePath, "utf8"
   catch error
     console.warn "Failed to read escalations log:", error
     []
 
 saveEscalations = ( filePath, escalations ) ->
   try
-    directory = path.dirname filePath
-    fs.mkdirSync directory, recursive: true
-    fs.writeFileSync filePath, ( JSON.stringify escalations, null, 2 ) + "\n", "utf8"
+    fs.mkdirSync ( path.dirname filePath ), recursive: true
+    fs.writeFileSync filePath,
+      ( JSON.stringify escalations, null, 2 ) + "\n",
+      "utf8"
   catch error
     console.warn "Failed to save escalations log:", error
 
@@ -41,8 +41,7 @@ appendEscalation = ( filePath = resolveEscalationsPath(), escalation ) ->
 
 clearEscalations = ( filePath = resolveEscalationsPath() ) ->
   try
-    if fs.existsSync filePath
-      fs.unlinkSync filePath
+    fs.unlinkSync filePath if fs.existsSync filePath
   catch error
     console.warn "Failed to clear escalations log:", error
 
@@ -51,49 +50,402 @@ readPendingEscalation = readEscalations
 savePendingEscalation = saveEscalations
 clearPendingEscalation = clearEscalations
 
-discoverTargetFiles = ( targets, PathHelper = Path ) ->
-  paths = new Set()
-  if !targets?
-    return []
+resolveBuildPath = ( root, matchedPath ) ->
+  if root == "." then matchedPath else path.join root, matchedPath
 
+collectBuildPaths = ( build, PathHelper, paths ) ->
+  patterns = build.glob
+  root = build.root ? "."
+  unless patterns?
+    return
+  matched = await PathHelper.glob patterns, cwd: root
+  for matchedPath in matched ? []
+    paths.add resolveBuildPath root, matchedPath
+
+collectTargetPaths = ( targets, PathHelper, paths ) ->
   for target, builds of targets
     for build in builds ? []
-      patterns = build.glob
-      root = build.root ? "."
-      if patterns?
-        matched = await PathHelper.glob patterns, cwd: root
-        for matchedPath in matched ? []
-          resolved = if root == "." then matchedPath else path.join root, matchedPath
-          paths.add resolved
+      await collectBuildPaths build, PathHelper, paths
 
+discoverTargetFiles = ( targets, PathHelper = Path ) ->
+  unless targets?
+    return []
+  paths = new Set()
+  await collectTargetPaths targets, PathHelper, paths
   ( Array.from paths ).sort()
 
 evaluateConvergence = ( seen, currentHash, newHash ) ->
   if newHash == currentHash
-    action: "stop"
-    reason: "quiescence-zero-delta"
+    action: "stop", reason: "quiescence-zero-delta"
   else if seen.has newHash
-    action: "stop"
-    reason: "quiescence-cycle"
+    action: "stop", reason: "quiescence-cycle"
   else
-    action: "continue"
-    state: newHash
+    action: "continue", state: newHash
 
-import defaults from "./defaults"
+getLineExcerpt = ( file, line ) ->
+  unless line?
+    return undefined
+  lines = ( fs.readFileSync file, "utf8" ).split "\n"
+  lines[ line - 1 ]?.trim()
+
+resolveRuleCode = ( rule ) ->
+  rule.codes?[ 0 ] ? rule.id ? rule.title
+
+buildIssueLocation = ( file, issue ) ->
+  line: issue.line
+  column: issue.column ? 1
+  excerpt: getLineExcerpt file, issue.line
+
+formatViolationIssue = ( violation ) ->
+  { file, issue, rule } = violation
+  Object.assign ( buildIssueLocation file, issue ),
+    task: "audit"
+    file: file
+    code: resolveRuleCode rule
+    message: issue.message
+    severity: 1
+    isError: false
+
+groupViolationsByFile = ( violations ) ->
+  byFile = new Map()
+  for violation in violations
+    byFile.set violation.file, [] unless byFile.has violation.file
+    ( byFile.get violation.file ).push formatViolationIssue violation
+  byFile
+
+reportCheckViolations = ( violations, fileCount ) ->
+  for [ file, issues ] from groupViolationsByFile violations
+    report { source: { path: file }, issues }
+  console.log chalk.yellow "Audit finished:
+    #{ violations.length } violation(s) found across
+    #{ fileCount } file(s)."
+
+reportCheckResult = ( violations, totalFiles ) ->
+  if violations.length > 0
+    reportCheckViolations violations, totalFiles
+  else
+    console.log chalk.green "✔ Audit clean pass: All
+      #{ totalFiles } files compliant with 0 violations."
+  clean: violations.length == 0
+  violations: violations
+  totalFiles: totalFiles
+
+logCheckingRule = ( title, file, isCached ) ->
+  console.log chalk.gray "Checking [#{ title }] in #{ file }" unless isCached
+
+createEscalationRecord = ( file, rule, issue, message ) ->
+  ruleId = rule.id ? rule.codes?[ 0 ] ? rule.title
+  contentHash = computeContentHash fs.readFileSync file, "utf8"
+  file: file
+  ruleId: ruleId
+  ruleTitle: rule.title ? ruleId
+  line: issue?.line
+  hash: contentHash
+  message: message
+  timestamp: ( new Date() ).toISOString()
+
+formatEscalationTarget = ( file, line, ruleTitle ) ->
+  lineDisplay = if line? then " (line #{ line })" else ""
+  "#{ file }#{ lineDisplay } [#{ ruleTitle }]"
+
+logMultilineYellow = ( message, indent = "  " ) ->
+  lines = String( message ).split "\n"
+  for line in lines
+    console.warn chalk.yellow "#{ indent }#{ line }"
+
+logDeferredEscalation = ( target, message ) ->
+  console.warn chalk.yellow "\n⚠ Escalation deferred on #{ target }:"
+  logMultilineYellow message
+  console.warn chalk.gray "  (Auto-advance enabled: recorded to
+    escalations.json, continuing to next fix...)\n"
+
+logHaltedEscalation = ( target, message ) ->
+  console.warn chalk.yellow "\n⚠ Audit fix halted for
+    developer review on #{ target }:"
+  logMultilineYellow message
+  console.warn chalk.cyan "  Recorded to
+    .genie/coffee/audit/escalations.json. To resume, run: npx genie
+    audit:fix\n"
+
+logEscalation = ( escalation, advance ) ->
+  { file, line, ruleTitle, message } = escalation
+  target = formatEscalationTarget file, line, ruleTitle
+  if advance
+    logDeferredEscalation target, message
+  else
+    logHaltedEscalation target, message
+
+updateEscalationCache = ( checker, hash, ruleId ) ->
+  await checker.ensureReady()
+  await checker.cache.set hash, ruleId, []
+
+resolveRuleTitle = ( rule ) ->
+  rule.title ? rule.id ? rule.codes?[ 0 ]
+
+formatLineInformation = ( issueList ) ->
+  if issueList.length == 1 && issueList[ 0 ].line?
+    " (line #{ issueList[ 0 ].line })"
+  else if issueList.length > 1
+    " (#{ issueList.length } issues)"
+  else
+    ""
+
+formatMessageSuffix = ( issueList ) ->
+  if issueList.length == 1 then ": #{ issueList[ 0 ].message }" else ""
+
+logFixAttempt = ( file, ruleTitle, issueList ) ->
+  lineInformation = formatLineInformation issueList
+  suffix = formatMessageSuffix issueList
+  console.log chalk.blue "Fixing [#{ ruleTitle }] in
+    #{ file }#{ lineInformation }#{ suffix }"
+
+normalizeIssueList = ( issues, issue ) ->
+  if Array.isArray issues
+    issues
+  else if issue?
+    [ issue ]
+  else
+    []
+
+buildUnresolvedIssue = ( file, ruleTitle, issue, error ) ->
+  item = { file, rule: ruleTitle, issue }
+  item.error = error if error?
+  item
+
+findReviewIssue = ( issueList ) ->
+  issueList.find ( item ) -> item.severity == "needs-review"
+
+buildEscalationStopResult = ( file, rule, issue ) ->
+  ruleTitle = resolveRuleTitle rule
+  action: "stop"
+  exitReason: "escalation-needs-review"
+  unresolvedIssue: buildUnresolvedIssue file, ruleTitle, issue
+
+checkPreFixEscalation = ( orchestrator, file, rule, issueList ) ->
+  reviewIssue = findReviewIssue issueList
+  unless reviewIssue?
+    return null
+  await orchestrator.recordEscalation file, rule,
+    reviewIssue, reviewIssue.message
+  if orchestrator.advance
+    return action: "continue"
+  buildEscalationStopResult file, rule, reviewIssue
+
+resolveReviewErrorLine = ( fixError, issueList ) ->
+  if fixError.line?
+    fixError.line
+  else if issueList.length == 1
+    issueList[ 0 ].line
+  else
+    undefined
+
+handleReviewError = ( orchestrator, file, rule, issueList, fixError ) ->
+  line = resolveReviewErrorLine fixError, issueList
+  await orchestrator.recordEscalation file, rule, { line }, fixError.message
+  if orchestrator.advance
+    return action: "continue"
+  issue = severity: "needs-review", message: fixError.message, line: line
+  buildEscalationStopResult file, rule, issue
+
+isProtocolViolation = ( fixError ) ->
+  ( fixError instanceof ProtocolViolationError ) ||
+  ( fixError.name in [
+    "ProtocolViolationError"
+    "PlaceholderEchoError"
+    "InvalidCoordinateError"
+  ] )
+
+handleProtocolViolation = (
+  file, ruleTitle, issue, fixError, lineInformation
+) ->
+  console.error chalk.red "Agent violated protocol on
+    #{ file } [#{ ruleTitle }]#{ lineInformation }:
+    #{ fixError.message }"
+  action: "stop"
+  exitReason: "protocol-violation"
+  unresolvedIssue: buildUnresolvedIssue file, ruleTitle, issue, fixError.message
+
+logFixErrorGuidance = ( message ) ->
+  if (
+    ( message.includes "denied command" ) ||
+    ( message.includes "denied action" )
+  )
+    console.warn chalk.yellow "  Guidance: Preempt this action in
+      prompt/profile or add permission in .gemini/settings.json."
+
+handleGenericFixError = ( file, ruleTitle, issue, fixError, lineInformation ) ->
+  console.error chalk.red "Agent fix failed for
+    #{ file } [#{ ruleTitle }]#{ lineInformation }:
+    #{ fixError.message }"
+  logFixErrorGuidance fixError.message
+  action: "stop"
+  exitReason: "fix-error"
+  unresolvedIssue: buildUnresolvedIssue file, ruleTitle, issue, fixError.message
+
+isNeedsReviewError = ( fixError ) ->
+  fixError.isNeedsReview || ( fixError.severity == "needs-review" )
+
+dispatchFixError = ( context, fixError ) ->
+  { file, ruleTitle, issueList, lineInformation } = context
+  firstIssue = issueList[ 0 ]
+  if isProtocolViolation fixError
+    handleProtocolViolation file, ruleTitle, firstIssue,
+      fixError, lineInformation
+  else
+    handleGenericFixError file, ruleTitle, firstIssue,
+      fixError, lineInformation
+
+classifyFixError = ( orchestrator, context, fixError ) ->
+  { file, rule, issueList } = context
+  if isNeedsReviewError fixError
+    return await handleReviewError orchestrator, file, rule,
+      issueList, fixError
+  dispatchFixError context, fixError
+
+logZeroDeltaQuiescence = ( file, ruleTitle, lineInformation, issue ) ->
+  console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta):
+    Agent fix produced no changes on disk for #{ file }
+    [#{ ruleTitle }]#{ lineInformation }."
+  console.warn chalk.yellow "  Remaining issue requires developer
+    review: #{ issue?.message }"
+
+logCycleQuiescence = ( file, ruleTitle, lineInformation, newHash ) ->
+  console.warn chalk.yellow "⚠ Quiescence reached (Cycle Detected):
+    Repository returned to previously seen state
+    (#{ newHash.slice 0, 7 })."
+  console.warn chalk.yellow "  Conflicting rules detected around
+    #{ file } [#{ ruleTitle }]#{ lineInformation }."
+
+handleConvergenceStop = ( convergence, context, newHash ) ->
+  { file, ruleTitle, issueList, lineInformation } = context
+  issue = issueList[ 0 ]
+  if convergence.reason == "quiescence-zero-delta"
+    logZeroDeltaQuiescence file, ruleTitle, lineInformation, issue
+  else if convergence.reason == "quiescence-cycle"
+    logCycleQuiescence file, ruleTitle, lineInformation, newHash
+  action: "stop"
+  exitReason: convergence.reason
+  unresolvedIssue: buildUnresolvedIssue file, ruleTitle, issue
+
+updateConvergenceState = ( orchestrator, newHash ) ->
+  orchestrator.seen.add newHash
+  orchestrator.state = newHash
+  console.log chalk.gray "Repo state updated:
+    #{ orchestrator.state.slice 0, 7 } (Fix ##{ orchestrator.fixCount })"
+
+checkConvergence = ( orchestrator, context ) ->
+  newHash = getRepoStateHash()
+  convergence = evaluateConvergence orchestrator.seen,
+    orchestrator.state, newHash
+  if convergence.action == "stop"
+    return handleConvergenceStop convergence, context, newHash
+  updateConvergenceState orchestrator, convergence.state
+  action: "continue"
+
+isFalsePositive = ( fixResult ) ->
+  ( fixResult?.type == "false-positive" ) ||
+  ( fixResult?.status == "false-positive" )
+
+handleFalsePositive = ( orchestrator, context, fixResult ) ->
+  { file, rule, ruleTitle } = context
+  contentHash = computeContentHash fs.readFileSync file, "utf8"
+  ruleId = rule.id ? rule.codes?[ 0 ] ? ruleTitle
+  await updateEscalationCache orchestrator.checker, contentHash, ruleId
+  message = fixResult.message ? "Marked as false positive."
+  console.log chalk.green "✔ Marked false positive on #{ file } [#{ ruleTitle }]:"
+  lines = String( message ).split "\n"
+  for line in lines
+    console.log chalk.gray "  #{ line }"
+  action: "continue"
+
+applyFixAttempt = ( orchestrator, context ) ->
+  { file, rule, issueList } = context
+  try
+    fixResult = await orchestrator.fixer.fix file, rule, issueList
+    if isFalsePositive fixResult
+      return await handleFalsePositive orchestrator, context, fixResult
+    convergenceResult = checkConvergence orchestrator, context
+    if convergenceResult.action == "continue"
+      orchestrator.fixCount += issueList.length
+    convergenceResult
+  catch fixError
+    classifyFixError orchestrator, context, fixError
+
+formatEscalationSummaryItem = ( escalation ) ->
+  lineDisplay = if escalation.line? then ":#{ escalation.line }" else ""
+  console.log chalk.yellow "  • #{ escalation.file }#{ lineDisplay }
+    [#{ escalation.ruleTitle }]"
+  lines = String( escalation.message ).split "\n"
+  for line in lines
+    console.log chalk.gray "    #{ line }"
+
+reportEscalationsSummary = ( escalations ) ->
+  unless escalations.length > 0
+    return
+  console.log chalk.yellow "\n⚠ #{ escalations.length } escalation(s)
+    deferred for developer review:"
+  for escalation in escalations
+    formatEscalationSummaryItem escalation
+  console.log chalk.cyan "  Detailed log written to
+    .genie/coffee/audit/escalations.json\n"
+
+computeTotalTokens = ( orchestrator ) ->
+  orchestrator.checker.tokens + ( orchestrator.fixer?.tokens ? 0 )
+
+collectOrchestratorMetrics = ( orchestrator ) ->
+  fixCount: orchestrator.fixCount
+  totalPasses: orchestrator.passCount
+  finalHash: orchestrator.state
+  tokens: computeTotalTokens orchestrator
+  turns: orchestrator.checker.sessionTurns
+  escalations: orchestrator.escalations
+
+buildSummaryReport = (
+  orchestrator, exitReason, unresolvedIssue, initialHash
+) ->
+  metrics = collectOrchestratorMetrics orchestrator
+  Object.assign metrics,
+    exitReason: exitReason ? null
+    unresolvedIssue: unresolvedIssue ? null
+    initialHash: initialHash
+
+reportFixSummary = ( summary ) ->
+  reportEscalationsSummary summary.escalations
+  console.log chalk.cyan "Audit fix finished:
+    #{ summary.fixCount } fixes applied across #{ summary.totalPasses } passes
+    (total tokens: #{ summary.tokens })."
+  summary
+
+normalizeAuditOptions = ( options = {} ) ->
+  auditOptions = Object.assign {}, defaults.audit, options.audit
+  auditOptions.max ?= defaults.audit.max
+  auditOptions
+
+buildFixContext = ( violation ) ->
+  { file, rule, issues, issue } = violation
+  issueList = normalizeIssueList issues, issue
+  ruleTitle = resolveRuleTitle rule
+  lineInformation = formatLineInformation issueList
+  { file, rule, ruleTitle, issueList, lineInformation }
 
 class AuditOrchestrator
 
   constructor: ( options = {}) ->
-    @options = Object.assign {}, defaults.audit, options.audit
-    @options.max ?= defaults.audit.max
+    @options = normalizeAuditOptions options
     @targets = options.targets
     @fix = options.fix ? true
     @advance = options.advance ? @options.advance ? false
+    @escalationsPath = options.escalationsPath ? @options.escalationsPath ?
+      resolveEscalationsPath()
     @escalations = []
+    @initServices()
+    @initState()
 
+  initServices: ->
     @checker = new AuditChecker @options
     @fixer = new AuditFixer @options if @fix
 
+  initState: ->
     @seen = new Set()
     @state = null
     @fixCount = 0
@@ -101,36 +453,11 @@ class AuditOrchestrator
     @startTime = 0
 
   recordEscalation: ( file, rule, issue, message ) ->
-    line = issue?.line
-    ruleId = rule.id ? rule.codes?[ 0 ] ? rule.title
-    ruleTitle = rule.title ? ruleId
-    fileContent = fs.readFileSync file, "utf8"
-    contentHash = computeContentHash fileContent
-
-    escalation =
-      file: file
-      ruleId: ruleId
-      ruleTitle: ruleTitle
-      line: line
-      hash: contentHash
-      message: message
-      timestamp: ( new Date() ).toISOString()
-
+    escalation = createEscalationRecord file, rule, issue, message
     @escalations.push escalation
-    appendEscalation resolveEscalationsPath(), escalation
-    await @checker.ensureReady()
-    await @checker.cache.set contentHash, ruleId, []
-
-    lineDisplay = if line? then " (line #{ line })" else ""
-    if @advance
-      console.warn chalk.yellow "\n⚠ Escalation deferred on #{ file }#{ lineDisplay } [#{ ruleTitle }]:"
-      console.warn chalk.yellow "  #{ message }"
-      console.warn chalk.gray "  (Auto-advance enabled: recorded to escalations.json, continuing to next fix...)\n"
-    else
-      console.warn chalk.yellow "\n⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ ruleTitle }]:"
-      console.warn chalk.yellow "  #{ message }"
-      console.warn chalk.cyan "  Recorded to .genie/coffee/audit/escalations.json. To resume, run: npx genie audit:fix\n"
-
+    appendEscalation @escalationsPath, escalation
+    await updateEscalationCache @checker, escalation.hash, escalation.ruleId
+    logEscalation escalation, @advance
     escalation
 
   done: ->
@@ -139,209 +466,92 @@ class AuditOrchestrator
       ( totalTokens >= @options.max.tokens ) &&
       ( @fixCount >= @options.max.iterations )
 
-  run: ->
-    if !@fix
-      targetFiles = await discoverTargetFiles @targets, Path
+  runCheck: ->
+    targets = await discoverTargetFiles @targets, Path
+    console.log chalk.cyan "Starting audit for
+      #{ targets.length } target file(s)..."
+    onCheck = ( file, title, rule, isCached ) ->
+      logCheckingRule title, file, isCached
+    violations = await @checker.findAllViolations targets, onCheck
+    await @checker.close()
+    reportCheckResult violations, targets.length
 
-      console.log chalk.cyan "Starting audit for #{ targetFiles.length } target file(s)..."
-
-      onCheck = ( file, ruleTitle, rule, isCached ) =>
-        if !isCached
-          console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file }"
-
-      violations = await @checker.findAllViolations targetFiles, onCheck
-      await @checker.close()
-
-      if violations.length > 0
-        byFile = new Map()
-        for violation in violations
-          byFile.set violation.file, [] if !byFile.has violation.file
-          content = fs.readFileSync violation.file, "utf8"
-          lines = content.split "\n"
-          excerpt = if violation.issue.line? then lines[ violation.issue.line - 1 ]?.trim() else undefined
-          issues = byFile.get violation.file
-          issues.push
-            task: "audit"
-            file: violation.file
-            line: violation.issue.line
-            column: violation.issue.column ? 1
-            code: violation.rule.codes?[ 0 ] ? violation.rule.id ? violation.rule.title
-            message: violation.issue.message
-            severity: 1
-            isError: false
-            excerpt: excerpt
-
-        for [ file, issues ] from byFile
-          report { source: { path: file }, issues }
-
-        console.log chalk.yellow "Audit finished: #{ violations.length } violation(s) found across #{ targetFiles.length } file(s)."
-      else
-        console.log chalk.green "✔ Audit clean pass: All #{ targetFiles.length } files compliant with 0 violations."
-
-      return
-        clean: violations.length == 0
-        violations: violations
-        totalFiles: targetFiles.length
-
+  startFixLoop: ->
     @startTime = Date.now()
     initialHash = getRepoStateHash()
     @state = initialHash
     @seen.add @state
+    console.log chalk.cyan "Starting audit:fix convergence loop
+      (initial repo state: #{ @state.slice 0, 7 })"
+    initialHash
 
-    exitReason = null
-    unresolvedIssue = null
+  findNextViolation: ->
+    targets = await discoverTargetFiles @targets, Path
+    onCheck = ( file, title, rule, isCached ) =>
+      console.log chalk.gray "Checking [#{ title }] in #{ file }
+        (#{ @state.slice 0, 7 })" unless isCached
+    violation = await @checker.findViolation targets, onCheck
+    { violation, targetCount: targets.length }
 
-    console.log chalk.cyan "Starting audit:fix convergence loop (initial repo state: #{ @state.slice 0, 7 })"
+  checkThresholdExceeded: ->
+    unless @done()
+      return false
+    console.warn chalk.yellow "⚠ Audit fix stopped: Configured
+      thresholds exceeded (duration, tokens, and passes)."
+    true
 
+  reportCleanPass: ( count ) ->
+    console.log chalk.green "✔ Audit fix clean pass: All
+      #{ count } files compliant with 0 violations."
+    exitReason: "clean-pass"
+
+  executeFixStep: ( violation ) ->
+    context = buildFixContext violation
+    escalation = await checkPreFixEscalation this,
+      context.file, context.rule, context.issueList
+    if escalation?
+      return escalation
+    logFixAttempt context.file, context.ruleTitle, context.issueList
+    applyFixAttempt this, context
+
+  runFixPass: ->
+    @passCount++
+    if @checkThresholdExceeded()
+      return exitReason: "threshold-exceeded"
+    { violation, targetCount } = await @findNextViolation()
+    unless violation?
+      return @reportCleanPass targetCount
+    result = await @executeFixStep violation
+    if result?.action == "stop" then result else null
+
+  runFixLoop: ->
     loop
-      @passCount++
+      result = await @runFixPass()
+      if result?
+        return result
 
-      if @done()
-        exitReason = "threshold-exceeded"
-        console.warn chalk.yellow "⚠ Audit fix stopped: Configured thresholds exceeded (duration, tokens, and passes)."
-        break
-
-      targetFiles = await discoverTargetFiles @targets, Path
-
-      onCheck = ( file, ruleTitle, rule, isCached ) =>
-        if !isCached
-          console.log chalk.gray "Checking [#{ ruleTitle }] in #{ file } (#{ @state.slice 0, 7 })"
-
-      violation = await @checker.findViolation targetFiles, onCheck
-
-      if !violation?
-        exitReason = "clean-pass"
-        console.log chalk.green "✔ Audit fix clean pass: All #{ targetFiles.length } files compliant with 0 violations."
-        break
-
-      { file, rule, issues, issue } = violation
-      issueList = if Array.isArray issues
-        issues
-      else if issue?
-        [ issue ]
-      else
-        []
-
-      # Developer Escalation check
-      needsReview = issueList.some ( item ) -> item.severity == "needs-review"
-      if needsReview
-        reviewIssue = issueList.find ( item ) -> item.severity == "needs-review"
-        await @recordEscalation file, rule, reviewIssue, reviewIssue.message
-        if @advance
-          continue
-        else
-          exitReason = "escalation-needs-review"
-          unresolvedIssue =
-            file: file
-            rule: rule.title ? rule.id ? rule.codes?[ 0 ]
-            issue: reviewIssue
-          break
-
-      @fixCount += issueList.length
-      ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
-      lineInfo = if issueList.length == 1 && issueList[ 0 ].line?
-        " (line #{ issueList[ 0 ].line })"
-      else if issueList.length > 1
-        " (#{ issueList.length } issues)"
-      else
-        ""
-      messageSuffix = if issueList.length == 1
-        ": #{ issueList[ 0 ].message }"
-      else
-        ""
-      console.log chalk.blue "Fixing [#{ ruleTitle }] in #{ file }#{ lineInfo }#{ messageSuffix }"
-
-      try
-        await @fixer.fix file, rule, issueList
-      catch fixError
-        if fixError.isNeedsReview || ( fixError.severity == "needs-review" )
-          line = fixError.line ? ( if issueList.length == 1 then issueList[ 0 ].line else undefined )
-          await @recordEscalation file, rule, { line }, fixError.message
-          if @advance
-            continue
-          else
-            exitReason = "escalation-needs-review"
-            unresolvedIssue =
-              file: file
-              rule: ruleTitle
-              issue:
-                severity: "needs-review"
-                message: fixError.message
-                line: line
-            break
-
-        if ( fixError instanceof ProtocolViolationError ) ||
-           ( fixError.name in [ "ProtocolViolationError", "PlaceholderEchoError", "InvalidCoordinateError" ] )
-          exitReason = "protocol-violation"
-          unresolvedIssue =
-            file: file
-            rule: ruleTitle
-            issue: issueList[ 0 ]
-            error: fixError.message
-          console.error chalk.red "Agent violated protocol on #{ file } [#{ ruleTitle }]#{ lineInfo }: #{ fixError.message }"
-          break
-
-        exitReason = "fix-error"
-        unresolvedIssue =
-          file: file
-          rule: ruleTitle
-          issue: issueList[ 0 ]
-          error: fixError.message
-        console.error chalk.red "Agent fix failed for #{ file } [#{ ruleTitle }]#{ lineInfo }: #{ fixError.message }"
-        if ( fixError.message.includes "denied command" ) || ( fixError.message.includes "denied action" )
-          console.warn chalk.yellow "  Guidance: Preempt this action in prompt/profile or add permission in .gemini/settings.json."
-        break
-
-      newHash = getRepoStateHash()
-      convergence = evaluateConvergence @seen, @state, newHash
-
-      if convergence.action == "stop"
-        exitReason = convergence.reason
-        unresolvedIssue =
-          file: file
-          rule: ruleTitle
-          issue: issueList[ 0 ]
-        if convergence.reason == "quiescence-zero-delta"
-          console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta): Agent fix produced no changes on disk for #{ file } [#{ ruleTitle }]#{ lineInfo }."
-          console.warn chalk.yellow "  Remaining issue requires developer review: #{ issueList[ 0 ]?.message }"
-        else if convergence.reason == "quiescence-cycle"
-          console.warn chalk.yellow "⚠ Quiescence reached (Cycle Detected): Repository returned to previously seen state (#{ newHash.slice 0, 7 })."
-          console.warn chalk.yellow "  Conflicting rules detected around #{ file } [#{ ruleTitle }]#{ lineInfo }."
-        break
-
-      @seen.add newHash
-      @state = convergence.state
-      console.log chalk.gray "Repo state updated: #{ @state.slice 0, 7 } (Fix ##{ @fixCount })"
-
+  finishFix: ( exitReason, unresolvedIssue, initialHash ) ->
     await @checker.close()
+    summary = buildSummaryReport this, exitReason, unresolvedIssue, initialHash
+    reportFixSummary summary
 
-    totalTokens = @checker.tokens + ( @fixer?.tokens ? 0 )
-    summary =
-      exitReason: exitReason
-      fixCount: @fixCount
-      totalPasses: @passCount
-      unresolvedIssue: unresolvedIssue
-      initialHash: initialHash
-      finalHash: @state
-      tokens: totalTokens
-      turns: @checker.sessionTurns
-      escalations: @escalations
+  runFix: ->
+    initialHash = @startFixLoop()
+    result = await @runFixLoop()
+    @finishFix result.exitReason, result.unresolvedIssue, initialHash
 
-    if @escalations.length > 0
-      console.log chalk.yellow "\n⚠ #{ @escalations.length } escalation(s) deferred for developer review:"
-      for esc in @escalations
-        lineDisplay = if esc.line? then ":#{ esc.line }" else ""
-        console.log chalk.yellow "  • #{ esc.file }#{ lineDisplay } [#{ esc.ruleTitle }]"
-        console.log chalk.gray "    #{ esc.message }"
-      console.log chalk.cyan "  Detailed log written to .genie/coffee/audit/escalations.json\n"
-
-    console.log chalk.cyan "Audit fix finished: #{ @fixCount } fixes applied across #{ @passCount } passes (total tokens: #{ totalTokens })."
-    summary
+  run: ->
+    if !@fix
+      await @runCheck()
+    else
+      await @runFix()
 
 export {
   AuditOrchestrator
   discoverTargetFiles
   evaluateConvergence
+  isFalsePositive
+  handleFalsePositive
   resolveEscalationsPath
   readEscalations
   saveEscalations

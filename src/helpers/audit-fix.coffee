@@ -131,8 +131,8 @@ mandatoryInstructionsTemplate = """
    (`git grep`).
    If the target code already conforms to the rule or the detected issue appears
    to be a false positive, do NOT explore repository directories (`ls`) or
-   inspect linter rule definitions. Immediately halt and emit `<escalation>`
-   (Outcome 2) explaining why the code conforms and developer review is required.
+   inspect linter rule definitions. Immediately halt and report a false positive
+   (Outcome 3) explaining why the code conforms.
 2. Headless Sandbox Enforcement:
    Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`,
    `rm`, `ls`, or unapproved npm scripts like `pnpm run test:audit`) are strictly
@@ -157,35 +157,50 @@ mandatoryInstructionsTemplate = """
      inspect logs. Cease calling tools immediately; the messaging system will
      resume execution when the command completes.
 4. Output Contract:
-   You MUST terminate your response with EXACTLY ONE of the following two
-   outcomes:
+   You MUST terminate your response with structured JSON conforming to the output
+   schema with EXACTLY ONE of the following three outcomes:
 
-   [OUTCOME 1: Code Remediation via Response]
-   If you did not apply edits via tools, output the complete updated
-   CoffeeScript source:
-   <fixed_code>
-   # Complete, updated CoffeeScript source
-   </fixed_code>
+   [OUTCOME 1: Code Remediation (Fixed)]
+   If you applied edits via tools or are providing the fixed code in the response:
+   ```json
+   {
+     "status": "fixed",
+     "code": "# Optional: complete updated source code if not applied via tools"
+   }
+   ```
 
    [OUTCOME 2: Developer Escalation]
    If resolving the violation is fundamentally ambiguous, breaks public
    interface contracts, or requires redesigning architectural lifecycle/state
    machines, do NOT make speculative edits. Instead, halt and emit:
-   <escalation line="<line_number_where_issue_arises>">
-     <message>
-       [Provide a detailed, concrete explanation of why human intervention
-       is needed. If multiple lines are affected, identify them explicitly.]
-     </message>
-   </escalation>
+   ```json
+   {
+     "status": "escalation",
+     "line": <line_number_where_issue_arises>,
+     "message": "<Detailed, concrete explanation of why developer intervention is needed>"
+   }
+   ```
+
+   [OUTCOME 3: False Positive]
+   If the target code already conforms to the rule, the flagged operation is
+   valid in this specific context (e.g. CLI script or tool context), or the
+   linter rule assumption does not apply, emit:
+   ```json
+   {
+     "status": "false-positive",
+     "line": <line_number_where_issue_arises>,
+     "message": "<Technical explanation of why the detected issue is a false positive>"
+   }
+   ```
 
    CRITICAL CONSTRAINTS:
    - NEVER output literal placeholder text such as "Explanation of...", "Why
-     developer intervention is required", or "[Provide a detailed...]".
+     developer intervention is required", or "<Detailed...".
    - State your actual technical findings and the specific line number where
      the conflict arises.
-   - Do NOT include conversational preamble outside the tags.
-   - Any response containing neither valid tool modifications, <fixed_code>,
-     nor <escalation> violates the output contract.
+   - Output valid JSON conforming to the schema.
+   - Any response containing neither valid tool modifications, status fixed,
+     status escalation, nor status false-positive violates the output contract.
 </mandatory_instructions>
 """
 

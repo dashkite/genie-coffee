@@ -28,7 +28,7 @@ SYNC_FS_METHODS = new Set [
 
 condition = ( context, params ) ->
   filePath = context.source?.path ? context.filePath ? context.path ? ""
-  if ( filePath.length > 0 ) && /(?:^|\/)(bin|scripts)\//.test filePath
+  if ( filePath.length > 0 ) && /(?:^|\/)(bin|scripts|tasks)\//.test filePath
     return []
 
   { input, tokens } = context

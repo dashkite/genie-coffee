@@ -1,19 +1,33 @@
+import path from "node:path"
+import fs from "node:fs"
 import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
 
-buildCommandArguments = ( agent ) ->
+resolveCheckerSchemaPath = ->
+  candidates = [
+    path.join __dirname, "schemas", "audit-checker-response.json"
+    path.join __dirname, "..", "src", "helpers", "schemas", "audit-checker-response.json"
+  ]
+  for candidate in candidates
+    if fs.existsSync candidate
+      return candidate
+  candidates[ 0 ]
+
+buildCommandArguments = ( agent, schemaPath = resolveCheckerSchemaPath() ) ->
   commandArguments = [
     "--input-format", "stream-json"
     "--output-format", "stream-json"
   ]
+  if schemaPath? && fs.existsSync schemaPath
+    commandArguments.push "--json-schema", schemaPath
   if agent?
     commandArguments.push "--agent", agent
   commandArguments
 
-spawnProcess = ( agent ) ->
+spawnProcess = ( agent, schemaPath ) ->
   environment = Object.assign {}, process.env,
     GENIE_COFFEE_AUDIT: "true"
-  commandArguments = buildCommandArguments agent
+  commandArguments = buildCommandArguments agent, schemaPath
   spawn "agy", commandArguments,
     env: environment
     stdio: [ "pipe", "pipe", "pipe" ]
@@ -123,6 +137,7 @@ class AgentSession
   constructor: ( options = {} ) ->
     @options = options
     @agent = options.agent
+    @schemaPath = options.schemaPath ? resolveCheckerSchemaPath()
     @child = null
     @readline = null
     @turns = 0
@@ -133,7 +148,7 @@ class AgentSession
   start: ->
     if @child?
       return
-    @child = spawnProcess @agent
+    @child = spawnProcess @agent, @schemaPath
     @readline = createInterface input: @child.stdout
     setupStreamListeners @
 
