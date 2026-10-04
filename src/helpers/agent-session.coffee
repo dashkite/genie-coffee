@@ -1,33 +1,48 @@
 import path from "node:path"
-import fs from "node:fs"
+import fs from "node:fs/promises"
 import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
+
+pathExists = ( targetPath ) ->
+  try
+    await fs.access targetPath
+    true
+  catch
+    false
 
 resolveCheckerSchemaPath = ->
   candidates = [
     path.join __dirname, "schemas", "audit-checker-response.json"
-    path.join __dirname, "..", "src", "helpers", "schemas", "audit-checker-response.json"
+    path.join __dirname, "..", "src", "helpers",
+      "schemas", "audit-checker-response.json"
   ]
   for candidate in candidates
-    if fs.existsSync candidate
+    if await pathExists candidate
       return candidate
-  candidates[ 0 ]
+  throw new Error "Checker schema file not found in candidate paths"
 
-buildCommandArguments = ( agent, schemaPath = resolveCheckerSchemaPath() ) ->
+resolveValidatedSchemaPath = ( schemaPath ) ->
+  resolvedSchema = schemaPath ? await resolveCheckerSchemaPath()
+  if resolvedSchema? && await pathExists resolvedSchema
+    resolvedSchema
+  else
+    throw new Error "Schema file does not exist: #{ resolvedSchema }"
+
+buildCommandArguments = ( agent, schemaPath ) ->
   commandArguments = [
     "--input-format", "stream-json"
     "--output-format", "stream-json"
   ]
-  if schemaPath? && fs.existsSync schemaPath
-    commandArguments.push "--json-schema", schemaPath
-  if agent?
-    commandArguments.push "--agent", agent
+  schema = await resolveValidatedSchemaPath schemaPath
+  commandArguments.push "--json-schema", schema
+  commandArguments.push "--agent", agent if agent?
   commandArguments
+
 
 spawnProcess = ( agent, schemaPath ) ->
   environment = Object.assign {}, process.env,
     GENIE_COFFEE_AUDIT: "true"
-  commandArguments = buildCommandArguments agent, schemaPath
+  commandArguments = await buildCommandArguments agent, schemaPath
   spawn "agy", commandArguments,
     env: environment
     stdio: [ "pipe", "pipe", "pipe" ]
@@ -99,10 +114,13 @@ validatePrompt = ( prompt ) ->
     throw new Error "AgentSession.send: no prompt provided"
 
 ensureSessionReady = ( session ) ->
-  if !session.child?
-    session.start()
+  if session.startPromise?
+    await session.startPromise
+  else if !session.child?
+    await session.start()
   if session.pendingTurn?
     throw new Error "AgentSession: turn already in progress"
+  return
 
 buildUserPayload = ( prompt ) ->
   JSON.stringify {
@@ -122,6 +140,7 @@ detachSessionChild = ( session ) ->
   child = session.child
   session.child = null
   session.readline = null
+  session.startPromise = null
   child
 
 terminateChildProcess = ( child ) ->
@@ -137,20 +156,32 @@ class AgentSession
   constructor: ( options = {} ) ->
     @options = options
     @agent = options.agent
-    @schemaPath = options.schemaPath ? resolveCheckerSchemaPath()
+    @schemaPath = options.schemaPath
     @child = null
     @readline = null
     @turns = 0
     @tokens = 0
     @duration = 0
     @pendingTurn = null
+    @startPromise = null
 
   start: ->
     if @child?
-      return
-    @child = spawnProcess @agent, @schemaPath
-    @readline = createInterface input: @child.stdout
-    setupStreamListeners @
+      return @child
+    if @startPromise?
+      return @startPromise
+    @startPromise = @_startSession()
+    @startPromise
+
+  _startSession: ->
+    try
+      @schemaPath ?= await resolveCheckerSchemaPath()
+      @child = await spawnProcess @agent, @schemaPath
+      @readline = createInterface input: @child.stdout
+      setupStreamListeners @
+      @child
+    finally
+      @startPromise = null
 
   _handleEvent: ( event ) ->
     switch event.event
@@ -169,11 +200,16 @@ class AgentSession
 
   send: ( prompt, metadata = {} ) ->
     validatePrompt prompt
-    ensureSessionReady @
+    await ensureSessionReady @
     payload = buildUserPayload prompt
     dispatchTurn @, payload, metadata
 
   close: ->
+    if @startPromise?
+      try
+        await @startPromise
+      catch
+        null
     if !@child?
       return Promise.resolve()
     child = detachSessionChild @

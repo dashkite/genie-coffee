@@ -22,7 +22,8 @@ buildAuditPrompt = ( numberedCode, filePath, rule ) ->
 
     Check the code strictly for violations of the following semantic rule:
     - #{ rule.title }: #{ rule.description?.trim() }#{ guidanceBlock }
-    Do NOT use any tools. Perform only static analysis of the code provided above.
+    Do NOT use any tools. Perform only static analysis of the code provided
+    above.
 
     If you find any violations, you MUST output a JSON array of issue objects:
     [
@@ -33,23 +34,30 @@ buildAuditPrompt = ( numberedCode, filePath, rule ) ->
       }
     ]
 
-    If resolving the issue requires altering external interface contracts, redesigning architectural boundaries, or resolving ambiguous domain state, emit:
+    If resolving the issue requires altering external interface contracts,
+    redesigning architectural boundaries, or resolving ambiguous domain state,
+    emit:
     [
       {
         "line": 42,
-        "message": "<Describe specific contract ambiguity or architectural question>",
+        "message":
+          "<Describe specific contract ambiguity or architectural question>",
         "severity": "needs-review"
       }
     ]
 
-    CRITICAL: DO NOT copy literal placeholder text such as "<Describe specific contract ambiguity...>". State your actual technical findings.
-    Only output the raw JSON array. Do NOT include markdown code blocks, explanations, or conversational text.
+    CRITICAL: DO NOT copy literal placeholder text such as
+    "<Describe specific contract ambiguity...>". State your actual technical
+    findings.
+    Only output the raw JSON array. Do NOT include markdown code blocks,
+    explanations, or conversational text.
     If there are no violations, output exactly: []
   """
 
 parseAuditOutput = ( output, ruleCode ) ->
   trimmed = output?.trim() ? ""
-  return [] if ( !trimmed ) || ( trimmed == "[]" ) || ( trimmed == "<!-- OK -->" )
+  if ( !trimmed ) || ( trimmed == "[]" ) || ( trimmed == "<!-- OK -->" )
+    return []
 
   cleanOutput = trimmed
   fenceMatch = trimmed.match /```(?:json)?\n?([\s\S]*?)```/
@@ -57,7 +65,8 @@ parseAuditOutput = ( output, ruleCode ) ->
     cleanOutput = fenceMatch[ 1 ].trim()
 
   parseItems = ( items ) ->
-    return [] if !Array.isArray items
+    if !Array.isArray items
+      return []
     for item in items
       line = if typeof item.line == "number"
         item.line
@@ -124,10 +133,14 @@ checkSemanticRule = ( input, filePath, rule ) ->
 
   parseAuditOutput ( stdout?.trim() ? "" ), ruleCode
 
+ruleMatchesDescriptor = ( rule, descriptor ) ->
+  ( rule.id == descriptor ) ||
+  ( rule.title == descriptor ) ||
+  ( rule.codes?.includes descriptor )
+
 findRuleByDescriptor = ( selectedRule ) ->
   if typeof selectedRule == "string"
-    rulesConfig.find ( r ) ->
-      ( r.id == selectedRule ) || ( r.title == selectedRule ) || ( r.codes?.includes selectedRule )
+    rulesConfig.find ( rule ) -> ruleMatchesDescriptor rule, selectedRule
   else
     selectedRule
 
@@ -183,7 +196,8 @@ audit = ( context ) ->
       if ( /503|429/.test error.message ) && ( count < 5 )
         _checkRule rule, ++count
       else
-        console.error chalk.red "Audit failed for #{ source.path } [#{ rule.title }]: #{ error.message }"
+        console.error chalk.red "Audit failed for #{ source.path }
+          [#{ rule.title }]: #{ error.message }"
 
   { duration } = await Benchmark.measure "audit", ->
     # Promise.all ( _checkRule rule for rule in rulesConfig )

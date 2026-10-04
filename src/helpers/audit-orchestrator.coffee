@@ -17,7 +17,7 @@ resolveEscalationsPath = ->
 
 readEscalations = ( filePath = resolveEscalationsPath() ) ->
   try
-    unless fs.existsSync filePath
+    if !fs.existsSync filePath
       return []
     JSON.parse fs.readFileSync filePath, "utf8"
   catch error
@@ -56,19 +56,21 @@ resolveBuildPath = ( root, matchedPath ) ->
 collectBuildPaths = ( build, PathHelper, paths ) ->
   patterns = build.glob
   root = build.root ? "."
-  unless patterns?
+  if !patterns?
     return
   matched = await PathHelper.glob patterns, cwd: root
   for matchedPath in matched ? []
     paths.add resolveBuildPath root, matchedPath
+  return
 
 collectTargetPaths = ( targets, PathHelper, paths ) ->
   for target, builds of targets
     for build in builds ? []
       await collectBuildPaths build, PathHelper, paths
+  return
 
 discoverTargetFiles = ( targets, PathHelper = Path ) ->
-  unless targets?
+  if !targets?
     return []
   paths = new Set()
   await collectTargetPaths targets, PathHelper, paths
@@ -83,7 +85,7 @@ evaluateConvergence = ( seen, currentHash, newHash ) ->
     action: "continue", state: newHash
 
 getLineExcerpt = ( file, line ) ->
-  unless line?
+  if !line?
     return undefined
   lines = ( fs.readFileSync file, "utf8" ).split "\n"
   lines[ line - 1 ]?.trim()
@@ -109,7 +111,7 @@ formatViolationIssue = ( violation ) ->
 groupViolationsByFile = ( violations ) ->
   byFile = new Map()
   for violation in violations
-    byFile.set violation.file, [] unless byFile.has violation.file
+    byFile.set violation.file, [] if !byFile.has violation.file
     ( byFile.get violation.file ).push formatViolationIssue violation
   byFile
 
@@ -131,7 +133,7 @@ reportCheckResult = ( violations, totalFiles ) ->
   totalFiles: totalFiles
 
 logCheckingRule = ( title, file, isCached ) ->
-  console.log chalk.gray "Checking [#{ title }] in #{ file }" unless isCached
+  console.log chalk.gray "Checking [#{ title }] in #{ file }" if !isCached
 
 createEscalationRecord = ( file, rule, issue, message ) ->
   ruleId = rule.id ? rule.codes?[ 0 ] ? rule.title
@@ -149,9 +151,10 @@ formatEscalationTarget = ( file, line, ruleTitle ) ->
   "#{ file }#{ lineDisplay } [#{ ruleTitle }]"
 
 logMultilineYellow = ( message, indent = "  " ) ->
-  lines = String( message ).split "\n"
+  lines = ( String message ).split "\n"
   for line in lines
     console.warn chalk.yellow "#{ indent }#{ line }"
+  return
 
 logDeferredEscalation = ( target, message ) ->
   console.warn chalk.yellow "\n⚠ Escalation deferred on #{ target }:"
@@ -177,7 +180,7 @@ logEscalation = ( escalation, advance ) ->
 
 updateEscalationCache = ( checker, hash, ruleId ) ->
   await checker.ensureReady()
-  await checker.cache.set hash, ruleId, []
+  checker.cache.set hash, ruleId, []
 
 resolveRuleTitle = ( rule ) ->
   rule.title ? rule.id ? rule.codes?[ 0 ]
@@ -193,11 +196,12 @@ formatLineInformation = ( issueList ) ->
 formatMessageSuffix = ( issueList ) ->
   if issueList.length == 1 then ": #{ issueList[ 0 ].message }" else ""
 
+formatFixDetails = ( issueList ) ->
+  "#{ formatLineInformation issueList }#{ formatMessageSuffix issueList }"
+
 logFixAttempt = ( file, ruleTitle, issueList ) ->
-  lineInformation = formatLineInformation issueList
-  suffix = formatMessageSuffix issueList
   console.log chalk.blue "Fixing [#{ ruleTitle }] in
-    #{ file }#{ lineInformation }#{ suffix }"
+    #{ file }#{ formatFixDetails issueList }"
 
 normalizeIssueList = ( issues, issue ) ->
   if Array.isArray issues
@@ -223,7 +227,7 @@ buildEscalationStopResult = ( file, rule, issue ) ->
 
 checkPreFixEscalation = ( orchestrator, file, rule, issueList ) ->
   reviewIssue = findReviewIssue issueList
-  unless reviewIssue?
+  if !reviewIssue?
     return null
   await orchestrator.recordEscalation file, rule,
     reviewIssue, reviewIssue.message
@@ -298,7 +302,7 @@ dispatchFixError = ( context, fixError ) ->
 classifyFixError = ( orchestrator, context, fixError ) ->
   { file, rule, issueList } = context
   if isNeedsReviewError fixError
-    return await handleReviewError orchestrator, file, rule,
+    return handleReviewError orchestrator, file, rule,
       issueList, fixError
   dispatchFixError context, fixError
 
@@ -352,8 +356,9 @@ handleFalsePositive = ( orchestrator, context, fixResult ) ->
   ruleId = rule.id ? rule.codes?[ 0 ] ? ruleTitle
   await updateEscalationCache orchestrator.checker, contentHash, ruleId
   message = fixResult.message ? "Marked as false positive."
-  console.log chalk.green "✔ Marked false positive on #{ file } [#{ ruleTitle }]:"
-  lines = String( message ).split "\n"
+  console.log chalk.green "✔ Marked false positive on
+    #{ file } [#{ ruleTitle }]:"
+  lines = ( String message ).split "\n"
   for line in lines
     console.log chalk.gray "  #{ line }"
   action: "continue"
@@ -363,7 +368,7 @@ applyFixAttempt = ( orchestrator, context ) ->
   try
     fixResult = await orchestrator.fixer.fix file, rule, issueList
     if isFalsePositive fixResult
-      return await handleFalsePositive orchestrator, context, fixResult
+      return handleFalsePositive orchestrator, context, fixResult
     convergenceResult = checkConvergence orchestrator, context
     if convergenceResult.action == "continue"
       orchestrator.fixCount += issueList.length
@@ -375,12 +380,13 @@ formatEscalationSummaryItem = ( escalation ) ->
   lineDisplay = if escalation.line? then ":#{ escalation.line }" else ""
   console.log chalk.yellow "  • #{ escalation.file }#{ lineDisplay }
     [#{ escalation.ruleTitle }]"
-  lines = String( escalation.message ).split "\n"
+  lines = ( String escalation.message ).split "\n"
   for line in lines
     console.log chalk.gray "    #{ line }"
+  return
 
 reportEscalationsSummary = ( escalations ) ->
-  unless escalations.length > 0
+  if !escalations.length > 0
     return
   console.log chalk.yellow "\n⚠ #{ escalations.length } escalation(s)
     deferred for developer review:"
@@ -489,12 +495,12 @@ class AuditOrchestrator
     targets = await discoverTargetFiles @targets, Path
     onCheck = ( file, title, rule, isCached ) =>
       console.log chalk.gray "Checking [#{ title }] in #{ file }
-        (#{ @state.slice 0, 7 })" unless isCached
+        (#{ @state.slice 0, 7 })" if !isCached
     violation = await @checker.findViolation targets, onCheck
     { violation, targetCount: targets.length }
 
   checkThresholdExceeded: ->
-    unless @done()
+    if !@done()
       return false
     console.warn chalk.yellow "⚠ Audit fix stopped: Configured
       thresholds exceeded (duration, tokens, and passes)."
@@ -519,7 +525,7 @@ class AuditOrchestrator
     if @checkThresholdExceeded()
       return exitReason: "threshold-exceeded"
     { violation, targetCount } = await @findNextViolation()
-    unless violation?
+    if !violation?
       return @reportCleanPass targetCount
     result = await @executeFixStep violation
     if result?.action == "stop" then result else null
@@ -542,9 +548,9 @@ class AuditOrchestrator
 
   run: ->
     if !@fix
-      await @runCheck()
+      @runCheck()
     else
-      await @runFix()
+      @runFix()
 
 export {
   AuditOrchestrator

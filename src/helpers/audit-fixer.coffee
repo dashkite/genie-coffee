@@ -62,7 +62,9 @@ cleanCommandString = ( command ) ->
   if !command? || typeof command != "string"
     return null
   clean = command.trim()
-  if ( clean.startsWith '"' ) && ( clean.endsWith '"' ) && ( clean.length >= 2 )
+  if ( clean.startsWith "\"" ) &&
+     ( clean.endsWith "\"" ) &&
+     ( clean.length >= 2 )
     clean = ( clean.slice 1, -1 ).trim()
   clean
 
@@ -185,7 +187,7 @@ getTranscriptPath = ( conversationId ) ->
 
 readTranscriptContent = ( transcriptPath ) ->
   try
-    await fs.readFile transcriptPath, "utf8"
+    fs.readFile transcriptPath, "utf8"
   catch readError
     console.warn "Failed to read transcript:", readError
     null
@@ -202,14 +204,19 @@ buildFixPrompt = ( filePath, content, rule, issues ) ->
 resolveFixerSchemaPath = ->
   candidates = [
     path.join __dirname, "schemas", "audit-fix-response.json"
-    path.join __dirname, "..", "src", "helpers", "schemas", "audit-fix-response.json"
+    path.join __dirname, "..", "src", "helpers",
+      "schemas", "audit-fix-response.json"
   ]
   for candidate in candidates
     if fsSync.existsSync candidate
       return candidate
   candidates[ 0 ]
 
-formatAgentArguments = ( agent, prompt, schemaPath = resolveFixerSchemaPath() ) ->
+formatAgentArguments = (
+  agent,
+  prompt,
+  schemaPath = resolveFixerSchemaPath()
+) ->
   args = [
     "--agent", agent
     "--mode", "accept-edits"
@@ -254,7 +261,7 @@ executeAgentProcess = ( commandArguments ) ->
 
 runFixAgent = ( agent, prompt ) ->
   commandArguments = formatAgentArguments agent, prompt
-  await executeAgentProcess commandArguments
+  executeAgentProcess commandArguments
 
 createParsedResult = ( parsed ) ->
   conversationId: parsed.conversation_id ? null
@@ -358,6 +365,10 @@ assertNotEscalation = ( responseResult ) ->
     throw escalationError
   return
 
+isFalsePositive = ( result ) ->
+  ( result?.type == "false-positive" ) ||
+    ( result?.status == "false-positive" )
+
 applyFixedCode = ( filePath, originalContent, responseResult ) ->
   if ( responseResult?.type == "fixed_code" ) &&
      ( responseResult.code != originalContent )
@@ -412,12 +423,12 @@ class AuditFixer
     lineCount = ( content.split "\n" ).length
     result = await @_parseResponse parsed, filePath, lineCount
     assertNotEscalation result
-    if ( result?.type == "false-positive" ) || ( result?.status == "false-positive" )
+    if isFalsePositive result
       return result
     fixedCode = await applyFixedCode filePath, content, result
     if fixedCode?
       return fixedCode
-    await @_assertFixSucceeded parsed
+    @_assertFixSucceeded parsed
 
   _executeFix: ( filePath, rule, issues ) ->
     guardRecursion()
@@ -432,13 +443,13 @@ class AuditFixer
 
     if responseResult?
       assertNotEscalation responseResult
-      if ( responseResult.type == "false-positive" ) || ( responseResult.status == "false-positive" )
+      if isFalsePositive responseResult
         return responseResult
 
     diskContent = await checkDiskChanges filePath, content
     if diskContent?
       return diskContent
-    await @_applyFixResponse filePath, content, parsed
+    @_applyFixResponse filePath, content, parsed
 
 export {
   AuditFixer

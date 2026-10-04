@@ -135,8 +135,8 @@ mandatoryInstructionsTemplate = """
    (Outcome 3) explaining why the code conforms.
 2. Headless Sandbox Enforcement:
    Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`,
-   `rm`, `ls`, or unapproved npm scripts like `pnpm run test:audit`) are strictly
-   blocked and will abort the session.
+   `rm`, `ls`, or unapproved npm scripts like `pnpm run test:audit`) are
+   strictly blocked and will abort the session.
 3. Sanctioned Tools & Workflows:
    - Multi-file inspection: `safe_fs/*` tools (`safe_grep`, `safe_find`,
      `safe_lines`, `safe_file_info`) and `view_file` are permitted when
@@ -157,11 +157,12 @@ mandatoryInstructionsTemplate = """
      inspect logs. Cease calling tools immediately; the messaging system will
      resume execution when the command completes.
 4. Output Contract:
-   You MUST terminate your response with structured JSON conforming to the output
-   schema with EXACTLY ONE of the following three outcomes:
+   You MUST terminate your response with structured JSON conforming to
+   the output schema with EXACTLY ONE of the following three outcomes:
 
    [OUTCOME 1: Code Remediation (Fixed)]
-   If you applied edits via tools or are providing the fixed code in the response:
+   If you applied edits via tools or are providing the fixed code in
+   the response:
    ```json
    {
      "status": "fixed",
@@ -177,7 +178,7 @@ mandatoryInstructionsTemplate = """
    {
      "status": "escalation",
      "line": <line_number_where_issue_arises>,
-     "message": "<Detailed, concrete explanation of why developer intervention is needed>"
+     "message": "<Detailed explanation of why developer intervention is needed>"
    }
    ```
 
@@ -189,7 +190,7 @@ mandatoryInstructionsTemplate = """
    {
      "status": "false-positive",
      "line": <line_number_where_issue_arises>,
-     "message": "<Technical explanation of why the detected issue is a false positive>"
+     "message": "<Technical explanation of why the issue is a false positive>"
    }
    ```
 

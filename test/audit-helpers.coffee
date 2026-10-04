@@ -174,7 +174,7 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     assert.equal issues[ 0 ].message, "Fenced issue"
 
   test "parseAuditOutput returns empty array for empty issues object or empty array", ->
-    assert.equal ( parseAuditOutput '{"issues":[]}', "test-rule" ).length, 0
+    assert.equal ( parseAuditOutput "{\"issues\":[]}", "test-rule" ).length, 0
     assert.equal ( parseAuditOutput "[]", "test-rule" ).length, 0
     assert.equal ( parseAuditOutput "", "test-rule" ).length, 0
 

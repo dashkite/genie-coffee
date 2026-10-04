@@ -46,7 +46,7 @@ formatLintMatches = ( matches, ruleCode ) ->
   matches.map ( match ) -> formatLintMatch match, ruleCode
 
 readFileContent = ( filePath ) ->
-  await fs.readFile filePath, "utf8"
+  fs.readFile filePath, "utf8"
 
 formatNumberedLines = ( input ) ->
   lines = input.split "\n"
@@ -97,7 +97,7 @@ class AuditChecker
 
   ensureSession: ->
     if !@session?
-      await @recycle()
+      @recycle()
 
   recordUsage: ( response ) ->
     tokensUsed = response.tokens ? response.usage?.total_tokens ? 0
@@ -125,7 +125,7 @@ class AuditChecker
     if rule.check?.lint?
       @checkLintRule content, filePath, rule
     else
-      await @evaluateRuleWithAgent content, filePath, rule
+      @evaluateRuleWithAgent content, filePath, rule
 
   ensureReady: ->
     await @cache.load()
@@ -149,7 +149,7 @@ class AuditChecker
     cached = @getCached hash, ruleId
     if cached?
       return cached
-    await @executeAndCache content, filePath, rule, hash, ruleId
+    @executeAndCache content, filePath, rule, hash, ruleId
 
   checkFileRule: ( filePath, content, hash, rule, onCheck ) ->
     await @cache.load()

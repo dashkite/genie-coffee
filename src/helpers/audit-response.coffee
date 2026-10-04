@@ -30,9 +30,11 @@ PLACEHOLDER_SUBSTRINGS = [
 ]
 
 isPlaceholderText = ( message ) ->
-  return true if !message? || typeof message != "string"
+  if !message? || typeof message != "string"
+    return true
   normalized = message.toLowerCase().trim()
-  return true if normalized.length == 0
+  if normalized.length == 0
+    return true
   for pattern in PLACEHOLDER_SUBSTRINGS
     if normalized.includes pattern
       return true
@@ -43,26 +45,38 @@ xmlParser = new XMLParser
   attributeNamePrefix: ""
   trimValues: true
 
+getTagIndices = ( text, tagName ) ->
+  start = text.indexOf "<#{ tagName }"
+  end = text.indexOf "</#{ tagName }>"
+  { start, end }
+
 extractTaggedBlock = ( text, tagName ) ->
-  return null if !text?
-  startTag = "<#{ tagName }"
-  endTag = "</#{ tagName }>"
-  startIndex = text.indexOf startTag
-  endIndex = text.indexOf endTag
-  if ( startIndex != -1 ) && ( endIndex != -1 ) && ( endIndex > startIndex )
-    text.slice startIndex, endIndex + endTag.length
+  { start, end } = getTagIndices text, tagName
+  if ( start != -1 ) && ( end != -1 ) && ( end > start )
+    text.slice start, end + "</#{ tagName }>".length
   else
     null
 
-validateLineCoordinate = ( lineAttr, lineCount ) ->
-  return undefined if !lineAttr?
+parseCoordinate = ( lineAttr ) ->
   line = parseInt lineAttr, 10
   if isNaN line
-    throw new InvalidCoordinateError "Invalid line attribute '#{ lineAttr }' in escalation", { lineAttr }
+    throw new InvalidCoordinateError "Invalid line attribute '#{ lineAttr }'
+      in escalation", { lineAttr }
+  line
+
+assertLineRange = ( line, lineCount ) ->
   if line < 1
-    throw new InvalidCoordinateError "Line coordinate must be >= 1, received #{ line }", { line }
+    throw new InvalidCoordinateError "Line coordinate must be >= 1,
+      received #{ line }", { line }
   if lineCount? && line > lineCount
-    throw new InvalidCoordinateError "Escalation line #{ line } exceeds file length (#{ lineCount } lines)", { line, lineCount }
+    throw new InvalidCoordinateError "Escalation line #{ line } exceeds file
+      length (#{ lineCount } lines)", { line, lineCount }
+
+validateLineCoordinate = ( lineAttr, lineCount ) ->
+  if !lineAttr?
+    return undefined
+  line = parseCoordinate lineAttr
+  assertLineRange line, lineCount
   line
 
 extractMessageText = ( rawMessage, blockXml ) ->
@@ -71,122 +85,139 @@ extractMessageText = ( rawMessage, blockXml ) ->
   if typeof rawMessage == "number"
     return String rawMessage
   msgMatch = blockXml.match /<message>([\s\S]*?)<\/message>/i
-  if msgMatch?
-    return msgMatch[ 1 ]
-  ""
+  if msgMatch? then msgMatch[ 1 ] else ""
 
-parseEscalationTag = ( blockXml, lineCount ) ->
+validateEscalationMessage = ( message, line ) ->
+  if isPlaceholderText message
+    throw new PlaceholderEchoError "Agent echoed placeholder prompt text
+      in escalation: \"#{ message }\"", { message, line }
+  message
+
+extractEscalationNode = ( blockXml ) ->
   parsed = xmlParser.parse blockXml
   node = parsed.escalation ? parsed.issue
-  return null if !node?
-
+  if !node?
+    return null
   if parsed.issue? && node.severity != "needs-review"
     return null
+  node
 
+parseEscalationTag = ( blockXml, lineCount ) ->
+  node = extractEscalationNode blockXml
+  if !node?
+    return null
   line = validateLineCoordinate node.line, lineCount
-  rawMessage = extractMessageText node.message, blockXml
-  message = ( String rawMessage ).trim()
-
-  if isPlaceholderText message
-    throw new PlaceholderEchoError "Agent echoed placeholder prompt text in escalation: \"#{ message }\"", { message, line }
-
-  type: "escalation"
-  status: "escalation"
-  line: line
-  message: message
+  message = ( String extractMessageText node.message, blockXml ).trim()
+  validateEscalationMessage message, line
+  type: "escalation", status: "escalation", line: line, message: message
 
 parseEscalation = ( rawText, options = {} ) ->
   escalationBlock = ( extractTaggedBlock rawText, "escalation" ) ?
     ( extractTaggedBlock rawText, "issue" )
-  return null if !escalationBlock?
+  if !escalationBlock?
+    return null
   parseEscalationTag escalationBlock, options.lineCount
 
-parseFixedCode = ( rawText ) ->
+normalizeCodeValue = ( raw ) ->
+  code = if typeof raw == "string"
+    raw
+  else if typeof raw == "number"
+    String raw
+  else
+    ""
+  code.trim()
+
+parseXmlFixedCode = ( rawText ) ->
   codeBlock = extractTaggedBlock rawText, "fixed_code"
-  if codeBlock?
-    parsed = xmlParser.parse codeBlock
-    rawCode = parsed.fixed_code
-    codeStr = if typeof rawCode == "string"
-      rawCode
-    else if typeof rawCode == "number"
-      String rawCode
-    else
-      ""
-    return type: "fixed_code", status: "fixed", code: codeStr.trim()
+  if !codeBlock?
+    return null
+  raw = ( xmlParser.parse codeBlock )?.fixed_code
+  type: "fixed_code", status: "fixed", code: normalizeCodeValue raw
 
+parseMarkdownFixedCode = ( rawText ) ->
   fenceMatch = rawText?.match /```(?:coffeescript|coffee)?\n([\s\S]*?)```/
-  if fenceMatch?
-    return type: "fixed_code", status: "fixed", code: fenceMatch[ 1 ].trim()
+  if !fenceMatch?
+    return null
+  type: "fixed_code", status: "fixed", code: fenceMatch[ 1 ].trim()
 
-  null
+parseFixedCode = ( rawText ) ->
+  ( parseXmlFixedCode rawText ) ? ( parseMarkdownFixedCode rawText ) ? null
 
-parseJsonFixResponse = ( rawText, options = {} ) ->
+sanitizeJsonText = ( rawText ) ->
   cleaned = rawText.trim()
   fenceMatch = cleaned.match /```(?:json)?\n?([\s\S]*?)```/
-  if fenceMatch?
-    cleaned = fenceMatch[ 1 ].trim()
+  cleaned = fenceMatch[ 1 ].trim() if fenceMatch?
   if !( ( cleaned.startsWith "{" ) && ( cleaned.endsWith "}" ) )
     return null
+  cleaned
+
+parseJsonPayload = ( text ) ->
   try
-    parsed = JSON.parse cleaned
-    return null if !parsed? || typeof parsed != "object" || Array.isArray parsed
-    return null if !parsed.status?
-
-    switch parsed.status
-      when "fixed"
-        if parsed.code? && typeof parsed.code == "string"
-          type: "fixed_code"
-          status: "fixed"
-          code: parsed.code.trim()
-        else
-          type: "fixed"
-          status: "fixed"
-
-      when "escalation"
-        line = validateLineCoordinate parsed.line, options.lineCount
-        rawMsg = parsed.message ? ""
-        message = ( String rawMsg ).trim()
-        if isPlaceholderText message
-          throw new PlaceholderEchoError "Agent echoed placeholder prompt text in escalation: \"#{ message }\"", { message, line }
-        type: "escalation"
-        status: "escalation"
-        line: line
-        message: message
-
-      when "false-positive"
-        line = validateLineCoordinate parsed.line, options.lineCount
-        rawMsg = parsed.message ? ""
-        message = ( String rawMsg ).trim()
-        type: "false-positive"
-        status: "false-positive"
-        line: line
-        message: message
-
-      else
-        null
-  catch error
-    if ( error instanceof ProtocolViolationError )
-      throw error
+    parsed = JSON.parse text
+    if !parsed? || typeof parsed != "object" || Array.isArray parsed
+      return null
+    if parsed.status? then parsed else null
+  catch
     null
+
+handleJsonFixed = ( parsed ) ->
+  if parsed.code? && typeof parsed.code == "string"
+    type: "fixed_code", status: "fixed", code: parsed.code.trim()
+  else
+    type: "fixed", status: "fixed"
+
+handleJsonEscalation = ( parsed, lineCount ) ->
+  line = validateLineCoordinate parsed.line, lineCount
+  message = ( String ( parsed.message ? "" ) ).trim()
+  validateEscalationMessage message, line
+  type: "escalation", status: "escalation", line: line, message: message
+
+handleJsonFalsePositive = ( parsed, lineCount ) ->
+  line = validateLineCoordinate parsed.line, lineCount
+  message = ( String ( parsed.message ? "" ) ).trim()
+  type: "false-positive", status: "false-positive", line: line, message: message
+
+dispatchJsonStatus = ( parsed, lineCount ) ->
+  switch parsed.status
+    when "fixed" then handleJsonFixed parsed
+    when "escalation" then handleJsonEscalation parsed, lineCount
+    when "false-positive" then handleJsonFalsePositive parsed, lineCount
+    else null
+
+parseJsonInput = ( rawText ) ->
+  cleaned = sanitizeJsonText rawText
+  if !cleaned?
+    return null
+  parseJsonPayload cleaned
+
+parseJsonFixResponse = ( rawText, options = {} ) ->
+  parsed = parseJsonInput rawText
+  if !parsed?
+    return null
+  dispatchJsonStatus parsed, options.lineCount
+
+PARSING_STRATEGIES = [
+  parseJsonFixResponse
+  parseEscalation
+  parseFixedCode
+]
+
+runParsingPipeline = ( text, options ) ->
+  for strategy in PARSING_STRATEGIES
+    result = strategy text, options
+    if result?
+      return result
+  null
 
 parseAgentResponse = ( rawText, options = {} ) ->
   trimmed = rawText?.trim() ? ""
   if !trimmed
     return type: "empty"
-
-  jsonResult = parseJsonFixResponse trimmed, options
-  if jsonResult?
-    return jsonResult
-
-  escalation = parseEscalation trimmed, options
-  if escalation?
-    return escalation
-
-  fixedCode = parseFixedCode trimmed
-  if fixedCode?
-    return fixedCode
-
-  throw new ProtocolViolationError "Agent response violated output contract: neither valid code nor valid escalation provided.", { rawText: trimmed }
+  result = runParsingPipeline trimmed, options
+  if result?
+    return result
+  throw new ProtocolViolationError "Agent response violated output contract:
+    neither valid code nor valid escalation provided.", { rawText: trimmed }
 
 export {
   parseAgentResponse
