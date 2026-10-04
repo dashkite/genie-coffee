@@ -15,7 +15,8 @@ condition = ( context, params ) ->
       prev = tokens[ index - 1 ]
       next = tokens[ index + 1 ]
       if prev? && ( prev[ 0 ] == "IDENTIFIER" || prev[ 0 ] == "PROPERTY" )
-        if !prev.spaced && next? && next[ 0 ] != "CALL_END"
+        hasImmediateParen = rawInput[ prev[ 2 ].range[ 1 ] ] == "("
+        if hasImmediateParen && next? && next[ 0 ] != "CALL_END"
           matches.push
             line: prev[ 2 ].first_line + 1
             column: prev[ 2 ].first_column + 1

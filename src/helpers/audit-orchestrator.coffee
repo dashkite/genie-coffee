@@ -24,7 +24,7 @@ discoverTargetFiles = ( targets, PathHelper = Path ) ->
           resolved = if root == "." then p else path.join root, p
           paths.add resolved
 
-  Array.from( paths ).sort()
+  ( Array.from paths ).sort()
 
 evaluateConvergence = ( seen, currentHash, newHash ) ->
   if newHash == currentHash
@@ -79,7 +79,8 @@ class AuditOrchestrator
           content = fs.readFileSync v.file, "utf8"
           lines = content.split "\n"
           excerpt = if v.issue.line? then lines[ v.issue.line - 1 ]?.trim() else undefined
-          byFile.get( v.file ).push
+          issues = byFile.get v.file
+          issues.push
             task: "audit"
             file: v.file
             line: v.issue.line

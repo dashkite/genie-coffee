@@ -115,6 +115,8 @@ export default test "Rule Behaviors & Safe Splicer", { targets: [ "#standard", "
         fn()
         text = "fn( arg )"
         # fn( arg )
+        issues.push
+          task: "audit"
       """
     }, [ rule ]
     assert.equal clean.length, 0

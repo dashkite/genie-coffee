@@ -47,7 +47,8 @@ isTransientStreamError = ( error ) ->
   error?.code == "ERR_STREAM_INTERRUPTED"
 
 isTransientError = ( error ) ->
-  return false if !error? || typeof error != "object"
+  if !error? || typeof error != "object"
+    return false
   ( isTransientHttpError error ) ||
     ( isTransientNetworkError error ) ||
     ( isTransientStreamError error )
@@ -144,22 +145,36 @@ formatAgentArguments = ( agent, prompt ) ->
   ]
 
 isStreamInterruptedMessage = ( text ) ->
-  return false if !text? || typeof text != "string"
+  if !text? || typeof text != "string"
+    return false
   ( text.includes "stream was interrupted" ) ||
     ( text.includes "The stream was interrupted" )
 
+createStreamInterruptedError = ->
+  streamError = new Error "Subprocess stream was interrupted"
+  streamError.code = "ERR_STREAM_INTERRUPTED"
+  streamError
+
+formatProcessErrorOutput = ( processError ) ->
+  "#{ processError.stderr ? "" }
+    #{ processError.stdout ? "" }
+    #{ processError.message ? "" }"
+
+handleProcessError = ( processError ) ->
+  output = formatProcessErrorOutput processError
+  if isStreamInterruptedMessage output
+    throw createStreamInterruptedError()
+  throw processError
+
+buildAuditEnvironment = ->
+  Object.assign {}, process.env, GENIE_COFFEE_AUDIT: "true"
+
 executeAgentProcess = ( commandArguments ) ->
-  auditEnvironment = Object.assign {}, process.env, GENIE_COFFEE_AUDIT: "true"
   try
-    result = await execa "agy", commandArguments, env: auditEnvironment
+    result = await execa "agy", commandArguments, env: buildAuditEnvironment()
     result?.stdout ? ""
   catch processError
-    output = "#{ processError.stderr ? "" } #{ processError.stdout ? "" } #{ processError.message ? "" }"
-    if isStreamInterruptedMessage output
-      streamError = new Error "Subprocess stream was interrupted"
-      streamError.code = "ERR_STREAM_INTERRUPTED"
-      throw streamError
-    throw processError
+    handleProcessError processError
 
 runFixAgent = ( agent, prompt ) ->
   commandArguments = formatAgentArguments agent, prompt
@@ -171,17 +186,21 @@ createParsedResult = ( parsed ) ->
   response: parsed.response ? ""
   tokens: parsed.usage?.total_tokens ? 0
 
+createFallbackResult = ( stdout ) ->
+  { conversationId: null, deniedActions: [], response: stdout, tokens: 0 }
+
+recoverParseFixError = ( stdout, parseError ) ->
+  trimmed = stdout?.trim() ? ""
+  if isStreamInterruptedMessage trimmed
+    throw createStreamInterruptedError()
+  console.warn "Failed to parse fix result:", parseError
+  createFallbackResult stdout
+
 parseFixResult = ( stdout ) ->
   try
     createParsedResult JSON.parse stdout
   catch parseError
-    trimmed = stdout?.trim() ? ""
-    if isStreamInterruptedMessage trimmed
-      streamError = new Error "Subprocess stream was interrupted"
-      streamError.code = "ERR_STREAM_INTERRUPTED"
-      throw streamError
-    console.warn "Failed to parse fix result:", parseError
-    { conversationId: null, deniedActions: [], response: stdout, tokens: 0 }
+    recoverParseFixError stdout, parseError
 
 checkDiskChanges = ( filePath, originalContent ) ->
   diskContent = await fs.readFile filePath, "utf8"

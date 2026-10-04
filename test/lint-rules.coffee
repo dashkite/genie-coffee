@@ -67,6 +67,7 @@ export default test "Lint Rules Detection", { targets: [ "#standard", "#lint" ] 
       "fn()"
       "text = \"fn( arg )\""
       "# fn( arg )"
+      "issues.push\n  task: \"audit\""
     ]
     assert.equal clean.filter((v) -> v.code == "c-style-execution").length, 0
 
