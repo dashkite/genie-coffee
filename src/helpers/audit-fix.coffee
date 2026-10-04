@@ -22,9 +22,11 @@ validateRuleContract = ( rule ) ->
   if rule.codes? && !Array.isArray rule.codes
     throw new Error "Audit rule codes must be an array"
   if rule.stage? && !( rule.stage in VALID_STAGES )
-    throw new Error "Audit rule stage must be one of: #{ VALID_STAGES.join ", " }"
+    validStages = VALID_STAGES.join ", "
+    throw new Error "Audit rule stage must be one of: #{ validStages }"
   if rule.scope? && !( rule.scope in VALID_SCOPES )
-    throw new Error "Audit rule scope must be one of: #{ VALID_SCOPES.join ", " }"
+    validScopes = VALID_SCOPES.join ", "
+    throw new Error "Audit rule scope must be one of: #{ validScopes }"
   rule.stage ?= "syntactic"
   rule.scope ?= "file"
   return
@@ -142,8 +144,10 @@ fileInstructionsTemplate = """
    Focus strictly and exclusively on %FILE_PATH%.
    Do NOT re-read the file if target lines and context are already provided in
    <detected_issues> or <original_source>.
-   Do NOT inspect commit history (`git log`) or search other directories
-   (`git grep`).
+   Do NOT inspect commit history (`git log`) or search other directories.
+   Do NOT run repository discovery or search tools (`safe_fs/*`, `safe_find`,
+   `safe_grep`, `git grep`, `find`). Single-file scope strictly prohibits
+   multi-file searches.
    If the target code already conforms to the rule or the detected issue appears
    to be a false positive, do NOT explore repository directories (`ls`) or
    inspect linter rule definitions. Immediately halt and report a false positive
@@ -155,7 +159,7 @@ fileInstructionsTemplate = """
 3. Sanctioned Tools & Workflows:
    - File inspection: Coordinates and source are already provided. Only call
      `view_file` (with StartLine/EndLine) if you need broader context outside
-     the provided lines.
+     the provided lines. Do NOT call `safe_fs` tools or search other files.
    - Editing code: Apply edits directly to %FILE_PATH% using
      `replace_file_content` or `write_to_file`. NEVER use `sed`, `awk`, or
      bash scripts. Do NOT modify other files.
@@ -224,11 +228,11 @@ projectInstructionsTemplate = """
 <mandatory_instructions>
 1. Project Refactoring Scope:
    The primary violation was detected in %FILE_PATH%, but resolving this issue
-   may require refactoring callers, extracting shared helper modules, or aligning
-   interface contracts across this repository.
+   may require refactoring callers, extracting shared helper modules, or
+   aligning interface contracts across this repository.
    You are permitted to search the repository (`git grep`, `safe_fs` tools,
-   `view_file`) and modify related files (`replace_file_content`, `write_to_file`,
-   `npx rm-repo-file`).
+   `view_file`) and modify related files (`replace_file_content`,
+   `write_to_file`, `npx rm-repo-file`).
    Stay strictly focused on resolving the declared violation and directly
    affected callers/dependencies. Do NOT perform unprompted refactoring on
    unrelated modules. Do NOT explore parent repositories (`..`).
@@ -241,9 +245,10 @@ projectInstructionsTemplate = """
    `rm`, `ls`, or unapproved npm scripts like `pnpm run test:audit`) are
    strictly blocked and will abort the session.
 3. Sanctioned Tools & Workflows:
-   - Multi-file inspection: `safe_fs/*` tools (`safe_grep`, `safe_find`,
-     `safe_lines`, `safe_file_info`), `git grep`, and `view_file` (with
-     line ranges) are permitted to inspect callers and related module contracts.
+   - Multi-file inspection: `safe_fs/*` MCP tools (`call_mcp_tool` with
+     `ServerName: "safe_fs"`: `safe_grep`, `safe_find`, `safe_lines`,
+     `safe_file_info`), `git grep`, and `view_file` (with line ranges)
+     are permitted to inspect callers and related module contracts.
      Inspect specific line ranges rather than loading entire files.
    - Editing code: Apply edits using `replace_file_content` or `write_to_file`
      to %FILE_PATH% and directly affected callers/helpers. NEVER use `sed`,
@@ -254,9 +259,9 @@ projectInstructionsTemplate = """
    - Deleting files during decomposition: Use `npx rm-repo-file <path>`.
      NEVER use `rm`, `rm -rf`, or `unlink`.
    - Regression verification: Run `pnpm test` ONCE after completing your edits
-     to confirm tests pass across the repository. NEVER run `pnpm run test:audit`,
-     slow test targets, or recursive linter commands; permitted testing is strictly
-     `pnpm test`.
+     to confirm tests pass across the repository. NEVER run
+     `pnpm run test:audit`, slow test targets, or recursive linter commands;
+     permitted testing is strictly `pnpm test`.
    - Reactive command execution: If `pnpm test` runs as a background task,
      DO NOT poll with `manage_task status`, DO NOT schedule timers, and DO NOT
      inspect logs. Cease calling tools immediately; the messaging system will
@@ -361,11 +366,12 @@ formatScopePolicy = ( scope, filePath ) ->
     <scope_policy type="project">
       Primary Target: #{ filePath }
       Multi-File Refactoring Scope: You are permitted to inspect and refactor
-      related files, callers, dependent modules, and tests within this repository
-      solely to resolve this violation (e.g. updating call sites to 'await' an
-      async function, extracting shared helper modules, or aligning interface
-      contracts). Do NOT perform unprompted refactoring on unrelated code.
-      Stay strictly within this repository; do NOT explore parent repositories.
+      related files, callers, dependent modules, and tests within this
+      repository solely to resolve this violation (e.g. updating call sites
+      to 'await' an async function, extracting shared helper modules, or
+      aligning interface contracts). Do NOT perform unprompted refactoring on
+      unrelated code. Stay strictly within this repository; do NOT explore
+      parent repositories.
     </scope_policy>
     """
   else
@@ -373,7 +379,8 @@ formatScopePolicy = ( scope, filePath ) ->
     <scope_policy type="file">
       Primary Target: #{ filePath }
       Surgical Single-File Scope: Focus strictly and exclusively on refactoring
-      #{ filePath }. Do NOT edit or refactor any other files.
+      #{ filePath }. Do NOT edit or refactor any other files. Do NOT use
+      repository discovery tools (safe_fs/*, git grep, find).
     </scope_policy>
     """
 

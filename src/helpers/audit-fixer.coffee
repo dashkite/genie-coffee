@@ -59,15 +59,27 @@ isTransientError = ( error ) ->
     ( isTransientNetworkError error ) ||
     ( isTransientStreamError error )
 
-cleanCommandString = ( command ) ->
-  if !command? || typeof command != "string"
+cleanString = ( text ) ->
+  if !text? || typeof text != "string"
     return null
-  clean = command.trim()
-  if ( clean.startsWith "\"" ) &&
-     ( clean.endsWith "\"" ) &&
-     ( clean.length >= 2 )
+  clean = text.trim()
+  while (
+    ( ( clean.startsWith "\"" ) && ( clean.endsWith "\"" ) ) ||
+    ( ( clean.startsWith "'" ) && ( clean.endsWith "'" ) )
+  ) && ( clean.length >= 2 )
     clean = ( clean.slice 1, -1 ).trim()
   clean
+
+cleanCommandString = cleanString
+
+cleanMcpToolName = ( mcpTool ) ->
+  if !mcpTool? || typeof mcpTool != "string"
+    return null
+  clean = cleanString mcpTool
+  parts = clean.split "/"
+  cleanedParts = for part in parts
+    cleanString part
+  cleanedParts.join "/"
 
 extractCommandFromToolCalls = ( toolCalls ) ->
   if !toolCalls? || !Array.isArray toolCalls
@@ -85,23 +97,23 @@ extractMcpToolFromToolCalls = ( toolCalls ) ->
     return null
   for call in toolCalls
     if call.name == "call_mcp_tool"
-      server = call.args?.ServerName
-      tool = call.args?.ToolName
+      server = cleanString call.args?.ServerName
+      tool = cleanString call.args?.ToolName
       if server? && tool?
-        return "#{ server }/#{ tool }"
+        return cleanMcpToolName "#{ server }/#{ tool }"
     else if call.name?.startsWith "mcp_"
-      return call.name
+      return cleanMcpToolName call.name
   null
 
 extractDeniedCommand = ( errorMessage ) ->
   match = ( errorMessage.match DENIED_PATTERN_A ) ?
     ( errorMessage.match DENIED_PATTERN_B )
-  match?[ 1 ]?.trim()
+  cleanCommandString match?[ 1 ]
 
 extractDeniedMcpTool = ( errorMessage ) ->
   match = ( errorMessage.match DENIED_PATTERN_MCP_A ) ?
     ( errorMessage.match DENIED_PATTERN_MCP_B )
-  match?[ 1 ]?.trim()
+  cleanMcpToolName match?[ 1 ]
 
 isCommandFailure = ( stepContent ) ->
   ( stepContent? ) &&
@@ -174,13 +186,23 @@ logRetryWarning = ( attempt, errorMessage, delayMilliseconds ) ->
 delay = ( milliseconds ) ->
   new Promise ( resolve ) -> setTimeout resolve, milliseconds
 
-handleTransientRetry = ( attempt, maxRetries, error ) ->
-  if ( !isTransientError error ) || ( attempt >= maxRetries )
+isEscalationError = ( error ) ->
+  Boolean error?.isNeedsReview || ( error?.severity == "needs-review" )
+
+handleFixRetry = ( attempt, maxRetries, error ) ->
+  if ( isEscalationError error ) || ( attempt >= maxRetries )
     throw error
   backoffDelay = calculateBackoffDelay attempt
-  logRetryWarning attempt, error.message, backoffDelay
+  if isTransientError error
+    logRetryWarning attempt, error.message, backoffDelay
+  else
+    message = "⚠ Fix attempt #{ attempt } failed " +
+      "(#{ error.message }). Retrying in #{ backoffDelay }ms..."
+    console.warn chalk.yellow message
   await delay backoffDelay
   return
+
+handleTransientRetry = handleFixRetry
 
 getTranscriptPath = ( conversationId ) ->
   path.join os.homedir(), ".gemini", "antigravity-cli",
@@ -305,11 +327,17 @@ resolveDeniedCommand = ( action, forensics ) ->
 
 resolveDeniedMcpTool = ( action, forensics ) ->
   toolCall = if action.action == "call_mcp_tool"
-    "#{ action.args?.ServerName }/#{ action.args?.ToolName }"
+    server = cleanString action.args?.ServerName
+    tool = cleanString action.args?.ToolName
+    if server? && tool?
+      cleanMcpToolName "#{ server }/#{ tool }"
+    else
+      null
   else
     null
-  forensics?.deniedMcpTool ? forensics?.lastAttemptedMcpTool ?
+  raw = forensics?.deniedMcpTool ? forensics?.lastAttemptedMcpTool ?
     action.mcp ? action.tool ? toolCall
+  cleanMcpToolName raw
 
 formatDeniedActionMessage = ( action, deniedCommand, deniedMcpTool ) ->
   if deniedMcpTool?
@@ -480,5 +508,9 @@ export {
   formatAgentArguments
   checkDiskChanges
   checkRepoStateChanged
+  cleanString
+  cleanMcpToolName
+  handleFixRetry
+  handleTransientRetry
 }
 export default AuditFixer

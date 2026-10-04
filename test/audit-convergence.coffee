@@ -203,8 +203,100 @@ export default test "Audit Convergence State Machine", { targets: [ "#standard" 
 
       # Verify nothing written to escalations.json
       logEntries = readEscalations tempEscalations
-      matching = logEntries.find ( e ) -> e.file == tempFile && e.ruleId == "rule-fp"
+      matching = logEntries.find ( e ) ->
+        e.file == tempFile && e.ruleId == "rule-fp"
       assert.equal matching, undefined
+    finally
+      try
+        fs.rmSync tempDir, recursive: true, force: true
+      catch err
+        # ignore cleanup errors
+
+  test "executeFixStep halts on fix error when advance is false", ->
+    tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-fix-error-halt-"
+    tempCache = path.join tempDir, "cache.json"
+    tempEscalations = path.join tempDir, "escalations.json"
+    tempFile = path.join tempDir, "sample.coffee"
+    fs.writeFileSync tempFile, "x = 1\n", "utf8"
+    hash = computeContentHash "x = 1\n"
+    rule = { id: "rule-err", title: "Rule Error" }
+    violation =
+      file: tempFile
+      rule: rule
+      issues: [ { line: 1, message: "Syntax violation" } ]
+
+    try
+      orchestrator = new AuditOrchestrator
+        audit: cachePath: tempCache
+        targets: {}
+        advance: false
+        fix: true
+        escalationsPath: tempEscalations
+
+      orchestrator.fixer =
+        fix: ->
+          throw new Error "Fixer attempted denied MCP tool: safe_fs/safe_find"
+
+      result = await orchestrator.executeFixStep violation
+      assert.equal result.action, "stop"
+      assert.equal result.exitReason, "fix-error"
+      assert.equal orchestrator.escalations.length, 1
+      assert.equal orchestrator.fixCount, 0
+
+      reloadedCache = new AuditCache cachePath: tempCache
+      await reloadedCache.load()
+      assert.equal ( reloadedCache.get hash, "rule-err" ).length, 0
+
+      logEntries = readEscalations tempEscalations
+      matching = logEntries.find ( e ) ->
+        e.file == tempFile && e.ruleId == "rule-err"
+      assert.notEqual matching, undefined
+      assert ( matching.message.includes "Fixer attempted denied MCP tool" )
+    finally
+      try
+        fs.rmSync tempDir, recursive: true, force: true
+      catch err
+        # ignore cleanup errors
+
+  test "executeFixStep continues on fix error when advance is true", ->
+    tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-fix-error-adv-"
+    tempCache = path.join tempDir, "cache.json"
+    tempEscalations = path.join tempDir, "escalations.json"
+    tempFile = path.join tempDir, "sample.coffee"
+    fs.writeFileSync tempFile, "x = 1\n", "utf8"
+    hash = computeContentHash "x = 1\n"
+    rule = { id: "rule-err-adv", title: "Rule Error Advance" }
+    violation =
+      file: tempFile
+      rule: rule
+      issues: [ { line: 1, message: "Syntax violation" } ]
+
+    try
+      orchestrator = new AuditOrchestrator
+        audit: cachePath: tempCache
+        targets: {}
+        advance: true
+        fix: true
+        escalationsPath: tempEscalations
+
+      orchestrator.fixer =
+        fix: ->
+          throw new Error "Fixer attempted denied MCP tool: safe_fs/safe_find"
+
+      result = await orchestrator.executeFixStep violation
+      assert.equal result.action, "continue"
+      assert.equal orchestrator.escalations.length, 1
+      assert.equal orchestrator.fixCount, 0
+
+      reloadedCache = new AuditCache cachePath: tempCache
+      await reloadedCache.load()
+      assert.equal ( reloadedCache.get hash, "rule-err-adv" ).length, 0
+
+      logEntries = readEscalations tempEscalations
+      matching = logEntries.find ( e ) ->
+        e.file == tempFile && e.ruleId == "rule-err-adv"
+      assert.notEqual matching, undefined
+      assert ( matching.message.includes "Fixer attempted denied MCP tool" )
     finally
       try
         fs.rmSync tempDir, recursive: true, force: true

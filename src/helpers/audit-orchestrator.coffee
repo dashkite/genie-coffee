@@ -260,51 +260,63 @@ isProtocolViolation = ( fixError ) ->
   ] )
 
 handleProtocolViolation = (
-  file, ruleTitle, issue, fixError, lineInformation
+  file, ruleTitle, fixError, lineInformation
 ) ->
   console.error chalk.red "Agent violated protocol on
     #{ file } [#{ ruleTitle }]#{ lineInformation }:
     #{ fixError.message }"
-  action: "stop"
-  exitReason: "protocol-violation"
-  unresolvedIssue: buildUnresolvedIssue file, ruleTitle, issue, fixError.message
 
 logFixErrorGuidance = ( message ) ->
   if (
     ( message.includes "denied command" ) ||
-    ( message.includes "denied action" )
+    ( message.includes "denied action" ) ||
+    ( message.includes "denied MCP tool" )
   )
     console.warn chalk.yellow "  Guidance: Preempt this action in
       prompt/profile or add permission in .gemini/settings.json."
 
-handleGenericFixError = ( file, ruleTitle, issue, fixError, lineInformation ) ->
+handleGenericFixError = (
+  file, ruleTitle, fixError, lineInformation
+) ->
   console.error chalk.red "Agent fix failed for
     #{ file } [#{ ruleTitle }]#{ lineInformation }:
     #{ fixError.message }"
   logFixErrorGuidance fixError.message
-  action: "stop"
-  exitReason: "fix-error"
-  unresolvedIssue: buildUnresolvedIssue file, ruleTitle, issue, fixError.message
 
 isNeedsReviewError = ( fixError ) ->
   fixError.isNeedsReview || ( fixError.severity == "needs-review" )
 
-dispatchFixError = ( context, fixError ) ->
-  { file, ruleTitle, issueList, lineInformation } = context
+logAdvanceGuidance = ->
+  console.warn chalk.cyan "  To bypass failed fixes and continue auditing,
+    run: npx genie audit:fix --advance\n"
+
+dispatchFixError = ( orchestrator, context, fixError ) ->
+  { file, rule, ruleTitle, issueList, lineInformation } = context
   firstIssue = issueList[ 0 ]
+  line = resolveReviewErrorLine fixError, issueList
   if isProtocolViolation fixError
-    handleProtocolViolation file, ruleTitle, firstIssue,
-      fixError, lineInformation
+    handleProtocolViolation file, ruleTitle, fixError, lineInformation
   else
-    handleGenericFixError file, ruleTitle, firstIssue,
-      fixError, lineInformation
+    handleGenericFixError file, ruleTitle, fixError, lineInformation
+  await orchestrator.recordEscalation file, rule, { line }, fixError.message
+  if orchestrator.advance
+    return action: "continue"
+  logAdvanceGuidance()
+  exitReason = if isProtocolViolation fixError
+    "protocol-violation"
+  else
+    "fix-error"
+  action: "stop"
+  exitReason: exitReason
+  unresolvedIssue: buildUnresolvedIssue file, ruleTitle, firstIssue,
+    fixError.message
 
 classifyFixError = ( orchestrator, context, fixError ) ->
   { file, rule, issueList } = context
   if isNeedsReviewError fixError
-    return handleReviewError orchestrator, file, rule,
+    return await handleReviewError orchestrator, file, rule,
       issueList, fixError
-  dispatchFixError context, fixError
+  await dispatchFixError orchestrator, context, fixError
 
 logZeroDeltaQuiescence = ( file, ruleTitle, lineInformation, issue ) ->
   console.warn chalk.yellow "⚠ Quiescence reached (Zero Delta):
@@ -374,7 +386,7 @@ applyFixAttempt = ( orchestrator, context ) ->
       orchestrator.fixCount += issueList.length
     convergenceResult
   catch fixError
-    classifyFixError orchestrator, context, fixError
+    await classifyFixError orchestrator, context, fixError
 
 formatEscalationSummaryItem = ( escalation ) ->
   lineDisplay = if escalation.line? then ":#{ escalation.line }" else ""

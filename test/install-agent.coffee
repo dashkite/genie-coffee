@@ -36,6 +36,7 @@ export default test "install-agent helper", { targets: [ "#standard" ] }, [
       assert ( fs.existsSync profilePath )
       content = fs.readFileSync profilePath, "utf8"
       assert ( content.includes "name: audit-fix" )
+      assert ( content.includes "inheritMcp: true" )
       assert ( content.includes "commandExecutionPolicy: auto" )
       assert ( content.includes "view_file" )
       assert ( content.includes "run_command" )
@@ -62,12 +63,14 @@ export default test "install-agent helper", { targets: [ "#standard" ] }, [
       assert ( data.permissions.allow.includes "command(npx rm-repo-file)" )
       assert ( data.permissions.allow.includes "command(pnpm test)" )
       assert ( data.permissions.allow.includes "command(git status)" )
+      assert ( data.permissions.allow.includes "mcp(safe_fs/*)" )
       assert ( data.permissions.allow.includes "command(ls)" )
 
       # Test idempotency
       updateSettingsPermissions settingsPath
       data2 = JSON.parse fs.readFileSync settingsPath, "utf8"
-      rmCount = data2.permissions.allow.filter( ( p ) -> p == "command(npx rm-repo-file)" ).length
+      rmFilter = ( p ) -> p == "command(npx rm-repo-file)"
+      rmCount = ( data2.permissions.allow.filter rmFilter ).length
       assert.equal rmCount, 1
     finally
       fs.rmSync tempRoot, recursive: true, force: true
@@ -86,7 +89,8 @@ export default test "install-agent helper", { targets: [ "#standard" ] }, [
       assert ( fs.existsSync result.localSettings )
 
       localData = JSON.parse fs.readFileSync result.localSettings, "utf8"
-      assert ( localData.permissions.allow.includes "command(npx rm-repo-file)" )
+      hasRm = localData.permissions.allow.includes "command(npx rm-repo-file)"
+      assert hasRm
       assert ( localData.permissions.allow.includes "command(pnpm test)" )
     finally
       fs.rmSync tempRoot, recursive: true, force: true

@@ -25,6 +25,7 @@ tools:
   - run_command
 mainAgent: true
 subagent: true
+inheritMcp: true
 commandExecutionPolicy: auto
 ---
 # Audit Fix Agent
@@ -58,8 +59,9 @@ abort the session.
 Mandatory Alternatives Matrix:
 1. Inspecting code & line lengths:
    - Target coordinates and issues are already provided in the prompt. Only call
-     `view_file` (with StartLine/EndLine) or `safe_fs` tools if you need broader context outside the
-     provided code. DO NOT re-read code lines already in the prompt. NEVER run
+     `view_file` (with StartLine/EndLine) if you need broader context outside the
+     provided code. Do NOT run multi-file searches or `safe_fs` tools in single-file
+     scope. DO NOT re-read code lines already in the prompt. NEVER run
      ad-hoc scripts (`node -e`, `python3 -c`, `coffee -e`, `cat`, `head`, `tail`)
      to inspect files or count characters.
 2. Editing & refactoring code:
@@ -68,7 +70,9 @@ Mandatory Alternatives Matrix:
 3. Deleting superseded files during decomposition:
    - Use `npx rm-repo-file <path>`. NEVER use `rm`, `rm -rf`, or `unlink`.
 4. Searching repository code:
-   - Use `git grep "<term>"`, `safe_fs` tools, or `view_file`. NEVER use `find`, `ls`, or recursive `grep`.
+   - Permitted for project scope only: use `git grep "<term>"`, `safe_fs` MCP
+     tools (`call_mcp_tool` with `ServerName: "safe_fs"`), or `view_file`.
+     NEVER use `find`, `ls`, or recursive `grep`.
    - Focus strictly on the target repository; do NOT search parent directories.
 5. Checking repository state & diffs:
    - When `replace_file_content` succeeds, your edit is applied. DO NOT run
@@ -122,6 +126,7 @@ updateSettingsPermissions = ( settingsFilePath ) ->
     "command(git status)"
     "command(git diff)"
     "command(git grep)"
+    "mcp(safe_fs/*)"
   ]
 
   for permission in requiredPermissions
@@ -130,7 +135,8 @@ updateSettingsPermissions = ( settingsFilePath ) ->
 
   parentDirectory = path.dirname settingsFilePath
   fs.mkdirSync parentDirectory, recursive: true
-  fs.writeFileSync settingsFilePath, ( JSON.stringify settings, null, 2 ) + "\n", "utf8"
+  content = ( JSON.stringify settings, null, 2 ) + "\n"
+  fs.writeFileSync settingsFilePath, content, "utf8"
   console.log "Updated permissions in #{ settingsFilePath }"
   settingsFilePath
 
@@ -144,7 +150,8 @@ installAgent = ( options = {} ) ->
   localSettingsPath = path.join localGeminiDirectory, "settings.json"
   updatedLocalSettings = updateSettingsPermissions localSettingsPath
 
-  globalSettingsPath = path.join os.homedir(), ".gemini", "antigravity-cli", "settings.json"
+  globalSettingsPath = path.join os.homedir(), ".gemini",
+    "antigravity-cli", "settings.json"
   updatedGlobalSettings = null
   if fs.existsSync path.dirname globalSettingsPath
     updatedGlobalSettings = updateSettingsPermissions globalSettingsPath

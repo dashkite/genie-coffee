@@ -12,6 +12,8 @@ import {
   formatAgentArguments
   checkDiskChanges
   checkRepoStateChanged
+  cleanMcpToolName
+  handleFixRetry
 } from "../src/helpers/audit-fixer"
 import { getRepoStateHash } from "../src/helpers/repo-state"
 import {
@@ -51,6 +53,34 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     """
     forensics = extractForensicsFromTranscript sample
     assert.equal forensics.lastAttemptedMcpTool, "safe_find/safe_find"
+
+  test "extractForensicsFromTranscript sanitizes escaped quotes in MCP tool calls", ->
+    sample = """
+      {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"call_mcp_tool","args":{"ServerName":"\\"safe_fs\\"","ToolName":"\\"safe_find\\""}}]}
+    """
+    forensics = extractForensicsFromTranscript sample
+    assert.equal forensics.lastAttemptedMcpTool, "safe_fs/safe_find"
+
+  test "handleFixRetry throws immediately for developer escalation errors", ->
+    escalationError = new Error "Needs developer intervention"
+    escalationError.isNeedsReview = true
+    threw = false
+    try
+      await handleFixRetry 1, 3, escalationError
+    catch err
+      threw = true
+      assert.equal err.isNeedsReview, true
+    assert threw
+
+  test "handleFixRetry throws when max retries are exceeded", ->
+    error = new Error "Persistent tool denial"
+    threw = false
+    try
+      await handleFixRetry 3, 3, error
+    catch err
+      threw = true
+      assert.equal err.message, "Persistent tool denial"
+    assert threw
 
   test "assertNoDeniedActions surfaces exact MCP tool from forensics", ->
     deniedActions = [ { action: "call_mcp_tool", display_name: "CallMcpTool" } ]
