@@ -11,38 +11,50 @@ import {
 } from "./audit-fixer"
 import report from "./report"
 
-resolvePendingEscalationPath = ->
-  path.join process.cwd(), ".genie", "coffee", "audit", "pending-escalation.json"
+resolveEscalationsPath = ->
+  path.join process.cwd(), ".genie", "coffee", "audit", "escalations.json"
 
-savePendingEscalation = ( filePath, data ) ->
-  try
-    dir = path.dirname filePath
-    fs.mkdirSync dir, recursive: true
-    fs.writeFileSync filePath, ( JSON.stringify data, null, 2 ) + "\n", "utf8"
-  catch err
-    console.warn "Failed to save pending escalation marker:", err
-
-readPendingEscalation = ( filePath ) ->
+readEscalations = ( filePath = resolveEscalationsPath() ) ->
   try
     if fs.existsSync filePath
       raw = fs.readFileSync filePath, "utf8"
       JSON.parse raw
     else
-      null
-  catch err
-    console.warn "Failed to read pending escalation marker:", err
-    null
+      []
+  catch error
+    console.warn "Failed to read escalations log:", error
+    []
 
-clearPendingEscalation = ( filePath ) ->
+saveEscalations = ( filePath, escalations ) ->
+  try
+    directory = path.dirname filePath
+    fs.mkdirSync directory, recursive: true
+    fs.writeFileSync filePath, ( JSON.stringify escalations, null, 2 ) + "\n", "utf8"
+  catch error
+    console.warn "Failed to save escalations log:", error
+
+appendEscalation = ( filePath = resolveEscalationsPath(), escalation ) ->
+  escalations = readEscalations filePath
+  escalations.push escalation
+  saveEscalations filePath, escalations
+  escalations
+
+clearEscalations = ( filePath = resolveEscalationsPath() ) ->
   try
     if fs.existsSync filePath
       fs.unlinkSync filePath
-  catch err
-    console.warn "Failed to clear pending escalation marker:", err
+  catch error
+    console.warn "Failed to clear escalations log:", error
+
+resolvePendingEscalationPath = resolveEscalationsPath
+readPendingEscalation = readEscalations
+savePendingEscalation = saveEscalations
+clearPendingEscalation = clearEscalations
 
 discoverTargetFiles = ( targets, PathHelper = Path ) ->
   paths = new Set()
-  return [] if !targets?
+  if !targets?
+    return []
 
   for target, builds of targets
     for build in builds ? []
@@ -50,8 +62,8 @@ discoverTargetFiles = ( targets, PathHelper = Path ) ->
       root = build.root ? "."
       if patterns?
         matched = await PathHelper.glob patterns, cwd: root
-        for p in matched ? []
-          resolved = if root == "." then p else path.join root, p
+        for matchedPath in matched ? []
+          resolved = if root == "." then matchedPath else path.join root, matchedPath
           paths.add resolved
 
   ( Array.from paths ).sort()
@@ -76,7 +88,8 @@ class AuditOrchestrator
     @options.max ?= defaults.audit.max
     @targets = options.targets
     @fix = options.fix ? true
-    @advance = options.advance ? false
+    @advance = options.advance ? @options.advance ? false
+    @escalations = []
 
     @checker = new AuditChecker @options
     @fixer = new AuditFixer @options if @fix
@@ -86,6 +99,39 @@ class AuditOrchestrator
     @fixCount = 0
     @passCount = 0
     @startTime = 0
+
+  recordEscalation: ( file, rule, issue, message ) ->
+    line = issue?.line
+    ruleId = rule.id ? rule.codes?[ 0 ] ? rule.title
+    ruleTitle = rule.title ? ruleId
+    fileContent = fs.readFileSync file, "utf8"
+    contentHash = computeContentHash fileContent
+
+    escalation =
+      file: file
+      ruleId: ruleId
+      ruleTitle: ruleTitle
+      line: line
+      hash: contentHash
+      message: message
+      timestamp: ( new Date() ).toISOString()
+
+    @escalations.push escalation
+    appendEscalation resolveEscalationsPath(), escalation
+    await @checker.ensureReady()
+    await @checker.cache.set contentHash, ruleId, []
+
+    lineDisplay = if line? then " (line #{ line })" else ""
+    if @advance
+      console.warn chalk.yellow "\n⚠ Escalation deferred on #{ file }#{ lineDisplay } [#{ ruleTitle }]:"
+      console.warn chalk.yellow "  #{ message }"
+      console.warn chalk.gray "  (Auto-advance enabled: recorded to escalations.json, continuing to next fix...)\n"
+    else
+      console.warn chalk.yellow "\n⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ ruleTitle }]:"
+      console.warn chalk.yellow "  #{ message }"
+      console.warn chalk.cyan "  Recorded to .genie/coffee/audit/escalations.json. To resume, run: npx genie audit:fix\n"
+
+    escalation
 
   done: ->
     totalTokens = @checker.tokens + ( @fixer?.tokens ? 0 )
@@ -108,19 +154,19 @@ class AuditOrchestrator
 
       if violations.length > 0
         byFile = new Map()
-        for v in violations
-          byFile.set v.file, [] if !byFile.has v.file
-          content = fs.readFileSync v.file, "utf8"
+        for violation in violations
+          byFile.set violation.file, [] if !byFile.has violation.file
+          content = fs.readFileSync violation.file, "utf8"
           lines = content.split "\n"
-          excerpt = if v.issue.line? then lines[ v.issue.line - 1 ]?.trim() else undefined
-          issues = byFile.get v.file
+          excerpt = if violation.issue.line? then lines[ violation.issue.line - 1 ]?.trim() else undefined
+          issues = byFile.get violation.file
           issues.push
             task: "audit"
-            file: v.file
-            line: v.issue.line
-            column: v.issue.column ? 1
-            code: v.rule.codes?[ 0 ] ? v.rule.id ? v.rule.title
-            message: v.issue.message
+            file: violation.file
+            line: violation.issue.line
+            column: violation.issue.column ? 1
+            code: violation.rule.codes?[ 0 ] ? violation.rule.id ? violation.rule.title
+            message: violation.issue.message
             severity: 1
             isError: false
             excerpt: excerpt
@@ -136,29 +182,6 @@ class AuditOrchestrator
         clean: violations.length == 0
         violations: violations
         totalFiles: targetFiles.length
-
-    if @advance
-      escalationPath = resolvePendingEscalationPath()
-      pending = readPendingEscalation escalationPath
-      if pending?
-        await @checker.ensureReady()
-        await @checker.cache.set pending.hash, pending.ruleId, []
-        clearPendingEscalation escalationPath
-        console.log chalk.green "✔ Advanced past pending escalation on #{ pending.file } [#{ pending.ruleTitle ? pending.ruleId }] (marked as resolved in cache)."
-      else
-        targetFiles = await discoverTargetFiles @targets, Path
-        firstViolation = await @checker.findViolation targetFiles
-        if firstViolation?
-          fileContent = fs.readFileSync firstViolation.file, "utf8"
-          contentHash = computeContentHash fileContent
-          ruleId = firstViolation.rule.id ? firstViolation.rule.codes?[ 0 ] ? firstViolation.rule.title
-          ruleTitle = firstViolation.rule.title ? ruleId
-          await @checker.ensureReady()
-          await @checker.cache.set contentHash, ruleId, []
-          console.log chalk.green "✔ Advanced past first violation on #{ firstViolation.file } [#{ ruleTitle }] (marked as resolved in cache)."
-        else
-          console.log chalk.cyan "No pending escalations or active violations to advance past."
-      @advance = false
 
     @startTime = Date.now()
     initialHash = getRepoStateHash()
@@ -203,30 +226,16 @@ class AuditOrchestrator
       needsReview = issueList.some ( item ) -> item.severity == "needs-review"
       if needsReview
         reviewIssue = issueList.find ( item ) -> item.severity == "needs-review"
-        exitReason = "escalation-needs-review"
-        unresolvedIssue =
-          file: file
-          rule: rule.title ? rule.id ? rule.codes?[ 0 ]
-          issue: reviewIssue
-        lineDisplay = if reviewIssue.line? then " (line #{ reviewIssue.line })" else ""
-        console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ unresolvedIssue.rule }]:"
-        console.warn chalk.yellow "  #{ reviewIssue.message }"
-        console.warn chalk.cyan "  To accept this issue and advance, run: npx genie audit:advance"
-
-        try
-          fileContent = fs.readFileSync file, "utf8"
-          ruleId = rule.id ? rule.codes?[ 0 ] ? unresolvedIssue.rule
-          savePendingEscalation resolvePendingEscalationPath(),
+        await @recordEscalation file, rule, reviewIssue, reviewIssue.message
+        if @advance
+          continue
+        else
+          exitReason = "escalation-needs-review"
+          unresolvedIssue =
             file: file
-            ruleId: ruleId
-            ruleTitle: unresolvedIssue.rule
-            line: reviewIssue.line
-            hash: computeContentHash fileContent
-            message: reviewIssue.message
-        catch saveError
-          console.warn "Could not record pending escalation:", saveError
-
-        break
+            rule: rule.title ? rule.id ? rule.codes?[ 0 ]
+            issue: reviewIssue
+          break
 
       @fixCount += issueList.length
       ruleTitle = rule.title ? rule.id ? rule.codes?[ 0 ]
@@ -236,44 +245,30 @@ class AuditOrchestrator
         " (#{ issueList.length } issues)"
       else
         ""
-      msgSuffix = if issueList.length == 1
+      messageSuffix = if issueList.length == 1
         ": #{ issueList[ 0 ].message }"
       else
         ""
-      console.log chalk.blue "Fixing [#{ ruleTitle }] in #{ file }#{ lineInfo }#{ msgSuffix }"
+      console.log chalk.blue "Fixing [#{ ruleTitle }] in #{ file }#{ lineInfo }#{ messageSuffix }"
 
       try
         await @fixer.fix file, rule, issueList
       catch fixError
         if fixError.isNeedsReview || ( fixError.severity == "needs-review" )
-          exitReason = "escalation-needs-review"
           line = fixError.line ? ( if issueList.length == 1 then issueList[ 0 ].line else undefined )
-          unresolvedIssue =
-            file: file
-            rule: ruleTitle
-            issue:
-              severity: "needs-review"
-              message: fixError.message
-              line: line
-          lineDisplay = if line? then " (line #{ line })" else ""
-          console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ ruleTitle }]:"
-          console.warn chalk.yellow "  #{ fixError.message }"
-          console.warn chalk.cyan "  To accept this issue and advance, run: npx genie audit:advance"
-
-          try
-            fileContent = fs.readFileSync file, "utf8"
-            ruleId = rule.id ? rule.codes?[ 0 ] ? ruleTitle
-            savePendingEscalation resolvePendingEscalationPath(),
+          await @recordEscalation file, rule, { line }, fixError.message
+          if @advance
+            continue
+          else
+            exitReason = "escalation-needs-review"
+            unresolvedIssue =
               file: file
-              ruleId: ruleId
-              ruleTitle: ruleTitle
-              line: line
-              hash: computeContentHash fileContent
-              message: fixError.message
-          catch saveError
-            console.warn "Could not record pending escalation:", saveError
-
-          break
+              rule: ruleTitle
+              issue:
+                severity: "needs-review"
+                message: fixError.message
+                line: line
+            break
 
         if ( fixError instanceof ProtocolViolationError ) ||
            ( fixError.name in [ "ProtocolViolationError", "PlaceholderEchoError", "InvalidCoordinateError" ] )
@@ -330,6 +325,15 @@ class AuditOrchestrator
       finalHash: @state
       tokens: totalTokens
       turns: @checker.sessionTurns
+      escalations: @escalations
+
+    if @escalations.length > 0
+      console.log chalk.yellow "\n⚠ #{ @escalations.length } escalation(s) deferred for developer review:"
+      for esc in @escalations
+        lineDisplay = if esc.line? then ":#{ esc.line }" else ""
+        console.log chalk.yellow "  • #{ esc.file }#{ lineDisplay } [#{ esc.ruleTitle }]"
+        console.log chalk.gray "    #{ esc.message }"
+      console.log chalk.cyan "  Detailed log written to .genie/coffee/audit/escalations.json\n"
 
     console.log chalk.cyan "Audit fix finished: #{ @fixCount } fixes applied across #{ @passCount } passes (total tokens: #{ totalTokens })."
     summary
@@ -338,6 +342,11 @@ export {
   AuditOrchestrator
   discoverTargetFiles
   evaluateConvergence
+  resolveEscalationsPath
+  readEscalations
+  saveEscalations
+  appendEscalation
+  clearEscalations
   resolvePendingEscalationPath
   readPendingEscalation
   savePendingEscalation

@@ -58,7 +58,7 @@ cleanCommandString = ( command ) ->
     return null
   clean = command.trim()
   if ( clean.startsWith '"' ) && ( clean.endsWith '"' ) && ( clean.length >= 2 )
-    clean = clean.slice( 1, -1 ).trim()
+    clean = ( clean.slice 1, -1 ).trim()
   clean
 
 extractCommandFromToolCalls = ( toolCalls ) ->
@@ -66,9 +66,10 @@ extractCommandFromToolCalls = ( toolCalls ) ->
     return null
   for call in toolCalls
     if call.name == "run_command"
-      cmd = call.args?.CommandLine
-      cleaned = cleanCommandString cmd
-      return cleaned if cleaned?
+      commandLine = call.args?.CommandLine
+      cleaned = cleanCommandString commandLine
+      if cleaned?
+        return cleaned
   null
 
 extractDeniedCommand = ( errorMessage ) ->
@@ -108,7 +109,7 @@ formatForensicsResult = ( forensics ) ->
   result.lastAttemptedCommand = lastAttemptedCommand if lastAttemptedCommand?
   result.error = stepError if stepError?
   result.testFailure = testFailure if testFailure?
-  if Object.keys( result ).length > 0 then result else null
+  if ( Object.keys result ).length > 0 then result else null
 
 extractForensicsFromTranscript = ( content ) ->
   forensics =
@@ -230,18 +231,24 @@ checkDiskChanges = ( filePath, originalContent ) ->
   diskContent = await fs.readFile filePath, "utf8"
   if diskContent != originalContent then diskContent else null
 
+resolveDeniedCommand = ( action, forensics ) ->
+  forensics?.deniedCommand ? forensics?.lastAttemptedCommand ?
+    cleanCommandString action.command ? action.args?.CommandLine
+
+formatDeniedActionMessage = ( action, deniedCommand ) ->
+  if deniedCommand?
+    return "Fixer attempted denied command: `#{ deniedCommand }`. " +
+      "Action was blocked by the sandbox."
+  actionName = action.display_name ? action.action ? "Command"
+  "Fixer attempted denied action: #{ actionName }. " +
+    "Action was blocked by the sandbox."
+
 assertNoDeniedActions = ( deniedActions, forensics ) ->
   if deniedActions.length == 0
     return
   action = deniedActions[ 0 ]
-  deniedCommand = forensics?.deniedCommand ? forensics?.lastAttemptedCommand ?
-    cleanCommandString( action.command ? action.args?.CommandLine )
-  if deniedCommand?
-    throw new Error "Fixer attempted denied command: `#{ deniedCommand }`. " +
-      "Action was blocked by the sandbox."
-  actionName = action.display_name ? action.action ? "Command"
-  throw new Error "Fixer attempted denied action: #{ actionName }. " +
-    "Action was blocked by the sandbox."
+  deniedCommand = resolveDeniedCommand action, forensics
+  throw new Error formatDeniedActionMessage action, deniedCommand
 
 assertForensicsOutput = ( forensics ) ->
   if !forensics?

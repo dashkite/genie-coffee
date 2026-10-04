@@ -6,12 +6,14 @@ import { test } from "@dashkite/amen"
 import {
   AuditOrchestrator
   evaluateConvergence
-  resolvePendingEscalationPath
-  readPendingEscalation
-  savePendingEscalation
-  clearPendingEscalation
+  resolveEscalationsPath
+  readEscalations
+  saveEscalations
+  appendEscalation
+  clearEscalations
 } from "../src/helpers/audit-orchestrator"
 import { AuditCache } from "../src/helpers/audit-cache"
+import { computeContentHash } from "../src/helpers/audit-cache"
 
 export default test "Audit Convergence State Machine", { targets: [ "#standard" ] }, [
 
@@ -33,66 +35,65 @@ export default test "Audit Convergence State Machine", { targets: [ "#standard" 
     assert.equal result.action, "stop"
     assert.equal result.reason, "quiescence-cycle"
 
-  test "savePendingEscalation and readPendingEscalation persist and read marker cleanly", ->
-    tempFile = path.join os.tmpdir(), "genie-pending-test-#{ Date.now() }.json"
-    data =
-      file: "src/helpers/audit-orchestrator.coffee"
+  test "appendEscalation and readEscalations accumulate log entries cleanly", ->
+    tempFile = path.join os.tmpdir(), "genie-escalations-test-#{ Date.now() }.json"
+    data1 =
+      file: "src/foo.coffee"
       ruleId: "c-style-execution"
       ruleTitle: "Function Invocation and Parentheses"
       line: 83
       hash: "d0186ca618a2ce326bfa17a7ca50076b701308e2"
       message: "Unparenthesized multiline argument"
+    data2 =
+      file: "src/bar.coffee"
+      ruleId: "function-length"
+      ruleTitle: "Function Length"
+      line: 12
+      hash: "aabbccddeeff00112233"
+      message: "Function length exceeds limit"
     try
-      savePendingEscalation tempFile, data
-      readBack = readPendingEscalation tempFile
-      assert.equal readBack.file, data.file
-      assert.equal readBack.ruleId, data.ruleId
-      assert.equal readBack.line, 83
-      clearPendingEscalation tempFile
-      assert.equal ( readPendingEscalation tempFile ), null
+      appendEscalation tempFile, data1
+      appendEscalation tempFile, data2
+      readBack = readEscalations tempFile
+      assert.equal readBack.length, 2
+      assert.equal readBack[ 0 ].file, data1.file
+      assert.equal readBack[ 1 ].file, data2.file
+      clearEscalations tempFile
+      assert.equal ( readEscalations tempFile ).length, 0
     finally
-      clearPendingEscalation tempFile
+      clearEscalations tempFile
 
-  test "AuditOrchestrator advance consumes pending escalation marker and marks clean in cache", ->
-    tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-advance-test-"
+  test "recordEscalation marks cache as resolved and logs escalation", ->
+    tempDir = fs.mkdtempSync path.join os.tmpdir(), "genie-record-escalation-"
     tempCache = path.join tempDir, "cache.json"
-    escalationPath = resolvePendingEscalationPath()
-    testHash = "aabbccddeeff00112233"
-    testRule = "test-rule-id"
-
-    # Pre-populate cache with a violation
-    cache = new AuditCache cachePath: tempCache
-    await cache.set testHash, testRule, [ line: 5, message: "Violation" ]
-    assert.equal ( cache.get testHash, testRule ).length, 1
-
-    # Save pending escalation marker
-    savePendingEscalation escalationPath,
-      file: "test.coffee"
-      ruleId: testRule
-      hash: testHash
-      line: 5
-      message: "Escalated issue"
+    tempFile = path.join tempDir, "sample.coffee"
+    fs.writeFileSync tempFile, "x = 1\n", "utf8"
+    hash = computeContentHash "x = 1\n"
+    rule = { id: "test-rule", title: "Test Rule" }
 
     try
-      options =
+      orchestrator = new AuditOrchestrator
         audit:
           cachePath: tempCache
         targets: {}
         advance: true
         fix: true
 
-      orchestrator = new AuditOrchestrator options
-      await orchestrator.run()
+      escalation = await orchestrator.recordEscalation tempFile, rule, { line: 1 }, "Test escalation"
+      assert.equal escalation.file, tempFile
+      assert.equal escalation.ruleId, "test-rule"
+      assert.equal orchestrator.escalations.length, 1
 
-      # Marker should be consumed and removed
-      assert.equal ( readPendingEscalation escalationPath ), null
-
-      # Cache should now have empty violations for that hash
       reloadedCache = new AuditCache cachePath: tempCache
       await reloadedCache.load()
-      assert.equal ( reloadedCache.get testHash, testRule ).length, 0
+      assert.equal ( reloadedCache.get hash, "test-rule" ).length, 0
+
+      logEntries = readEscalations resolveEscalationsPath()
+      matching = logEntries.find ( e ) -> e.file == tempFile && e.ruleId == "test-rule"
+      assert.notEqual matching, undefined
+      assert.equal matching.message, "Test escalation"
     finally
-      clearPendingEscalation escalationPath
+      clearEscalations resolveEscalationsPath()
       try
         fs.rmSync tempDir, recursive: true, force: true
       catch err

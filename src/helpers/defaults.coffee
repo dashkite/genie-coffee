@@ -22,6 +22,7 @@ defaults =
       }
     ]
   audit:
+    advance: false
     max:
       iterations: 30
       tokens: 500000
