@@ -53,6 +53,24 @@ isTransientError = ( error ) ->
     ( isTransientNetworkError error ) ||
     ( isTransientStreamError error )
 
+cleanCommandString = ( command ) ->
+  if !command? || typeof command != "string"
+    return null
+  clean = command.trim()
+  if ( clean.startsWith '"' ) && ( clean.endsWith '"' ) && ( clean.length >= 2 )
+    clean = clean.slice( 1, -1 ).trim()
+  clean
+
+extractCommandFromToolCalls = ( toolCalls ) ->
+  if !toolCalls? || !Array.isArray toolCalls
+    return null
+  for call in toolCalls
+    if call.name == "run_command"
+      cmd = call.args?.CommandLine
+      cleaned = cleanCommandString cmd
+      return cleaned if cleaned?
+  null
+
 extractDeniedCommand = ( errorMessage ) ->
   match = ( errorMessage.match DENIED_PATTERN_A ) ?
     ( errorMessage.match DENIED_PATTERN_B )
@@ -79,19 +97,25 @@ updateForensicsFromStep = ( forensics, step ) ->
     forensics.stepError ?= ( step.error.split "\n" )[ 0 ]
   if isCommandFailure step.content
     forensics.testFailure ?= ( step.content.slice 0, 200 ).trim()
+  if step.tool_calls?
+    toolCommand = extractCommandFromToolCalls step.tool_calls
+    forensics.lastAttemptedCommand = toolCommand if toolCommand?
 
 formatForensicsResult = ( forensics ) ->
-  { deniedCommand, stepError, testFailure } = forensics
-  if deniedCommand?
-    return { deniedCommand: deniedCommand, error: stepError }
-  if stepError?
-    return { error: stepError }
-  if testFailure?
-    return { testFailure: testFailure }
-  null
+  { deniedCommand, lastAttemptedCommand, stepError, testFailure } = forensics
+  result = {}
+  result.deniedCommand = deniedCommand if deniedCommand?
+  result.lastAttemptedCommand = lastAttemptedCommand if lastAttemptedCommand?
+  result.error = stepError if stepError?
+  result.testFailure = testFailure if testFailure?
+  if Object.keys( result ).length > 0 then result else null
 
 extractForensicsFromTranscript = ( content ) ->
-  forensics = { deniedCommand: null, stepError: null, testFailure: null }
+  forensics =
+    deniedCommand: null
+    lastAttemptedCommand: null
+    stepError: null
+    testFailure: null
   for line in content.trim().split "\n"
     step = parseTranscriptStep line
     updateForensicsFromStep forensics, step if step?
@@ -206,10 +230,15 @@ checkDiskChanges = ( filePath, originalContent ) ->
   diskContent = await fs.readFile filePath, "utf8"
   if diskContent != originalContent then diskContent else null
 
-assertNoDeniedActions = ( deniedActions ) ->
+assertNoDeniedActions = ( deniedActions, forensics ) ->
   if deniedActions.length == 0
     return
   action = deniedActions[ 0 ]
+  deniedCommand = forensics?.deniedCommand ? forensics?.lastAttemptedCommand ?
+    cleanCommandString( action.command ? action.args?.CommandLine )
+  if deniedCommand?
+    throw new Error "Fixer attempted denied command: `#{ deniedCommand }`. " +
+      "Action was blocked by the sandbox."
   actionName = action.display_name ? action.action ? "Command"
   throw new Error "Fixer attempted denied action: #{ actionName }. " +
     "Action was blocked by the sandbox."
@@ -233,7 +262,7 @@ assertFixSucceeded = ( deniedActions, forensics, response ) ->
   if forensics?.deniedCommand?
     throw new Error "Fixer attempted denied command: " +
       "`#{ forensics.deniedCommand }`. Action was blocked by the sandbox."
-  assertNoDeniedActions deniedActions
+  assertNoDeniedActions deniedActions, forensics
   assertForensicsOutput forensics
   assertChangesProduced response
 
@@ -327,6 +356,7 @@ export {
   AuditFixer
   isTransientError
   extractForensicsFromTranscript
+  assertNoDeniedActions
   ProtocolViolationError
   PlaceholderEchoError
   InvalidCoordinateError

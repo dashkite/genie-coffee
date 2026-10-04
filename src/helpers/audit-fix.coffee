@@ -129,10 +129,18 @@ mandatoryInstructionsTemplate = """
    <detected_issues> or <original_source>.
    Do NOT inspect commit history (`git log`) or search other directories
    (`git grep`).
+   If the target code already conforms to the rule or the detected issue appears
+   to be a false positive, do NOT explore repository directories (`ls`) or
+   inspect linter rule definitions. Immediately halt and emit `<escalation>`
+   (Outcome 2) explaining why the code conforms and developer review is required.
 2. Headless Sandbox Enforcement:
    Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`,
-   `rm`) are strictly blocked and will abort the session.
+   `rm`, `ls`, or unapproved npm scripts like `pnpm run test:audit`) are strictly
+   blocked and will abort the session.
 3. Sanctioned Tools & Workflows:
+   - Multi-file inspection: `safe_fs/*` tools (`safe_grep`, `safe_find`,
+     `safe_lines`, `safe_file_info`) and `view_file` are permitted when
+     refactoring across multiple files or inspecting related module contracts.
    - Editing code: Apply edits directly to %FILE_PATH% using
      `replace_file_content` or `write_to_file`. NEVER use `sed`, `awk`, or
      bash scripts.
@@ -142,7 +150,8 @@ mandatoryInstructionsTemplate = """
    - Deleting files during decomposition: Use `npx rm-repo-file <path>`.
      NEVER use `rm`, `rm -rf`, or `unlink`.
    - Regression verification: Run `pnpm test` ONCE after completing your edits
-     to confirm tests pass.
+     to confirm tests pass. NEVER run `pnpm run test:audit`, slow test targets,
+     or recursive linter commands; permitted testing is strictly `pnpm test`.
    - Reactive command execution: If `pnpm test` runs as a background task,
      DO NOT poll with `manage_task status`, DO NOT schedule timers, and DO NOT
      inspect logs. Cease calling tools immediately; the messaging system will

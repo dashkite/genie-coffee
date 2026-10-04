@@ -38,6 +38,10 @@ Surgical Refactoring Focus:
 Focus strictly and exclusively on refactoring the target file indicated in
 the prompt. Do NOT search commit history (`git log`), do NOT grep other
 directories (`git grep`), and do NOT explore parent repositories.
+If the target code already complies with the rule or the issue appears to be
+a false positive, do NOT explore repository directories (`ls`) or inspect
+linter rule definitions. Immediately halt and emit `<escalation>` detailing why
+the code conforms and developer review is required.
 All needed rule details and coordinates are supplied in the prompt.
 Apply your edits directly using `replace_file_content` and run `pnpm test`
 once to verify.
@@ -50,7 +54,7 @@ abort the session.
 Mandatory Alternatives Matrix:
 1. Inspecting code & line lengths:
    - Target coordinates and issues are already provided in the prompt. Only call
-     `view_file` (with StartLine/EndLine) if you need broader context outside the
+     `view_file` (with StartLine/EndLine) or `safe_fs` tools if you need broader context outside the
      provided code. DO NOT re-read code lines already in the prompt. NEVER run
      ad-hoc scripts (`node -e`, `python3 -c`, `coffee -e`, `cat`, `head`, `tail`)
      to inspect files or count characters.
@@ -60,15 +64,15 @@ Mandatory Alternatives Matrix:
 3. Deleting superseded files during decomposition:
    - Use `npx rm-repo-file <path>`. NEVER use `rm`, `rm -rf`, or `unlink`.
 4. Searching repository code:
-   - Use `git grep "<term>"` or `view_file`. NEVER use `find` or recursive `grep`.
+   - Use `git grep "<term>"`, `safe_fs` tools, or `view_file`. NEVER use `find`, `ls`, or recursive `grep`.
    - Focus strictly on the target repository; do NOT search parent directories.
 5. Checking repository state & diffs:
    - When `replace_file_content` succeeds, your edit is applied. DO NOT run
      `git diff` or `git status` solely to re-verify successful edits.
 6. Verifying fixes & regressions:
    - Run tests via `pnpm test` EXACTLY ONCE after completing your edits to confirm
-     tests pass. NEVER create custom test runners or execute `genie audit` or
-     `genie lint` recursively.
+     tests pass. NEVER run `pnpm run test:audit`, slow test targets, custom test runners,
+     or execute `genie audit` or `genie lint` recursively; permitted testing is strictly `pnpm test`.
 7. Command Execution & Reactive Wakeup:
    - When executing `pnpm test`, if the command runs as a background task,
      DO NOT poll using `manage_task status`, DO NOT schedule timers with

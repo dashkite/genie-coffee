@@ -4,11 +4,41 @@ import chalk from "chalk"
 import { Path } from "@dashkite/masonry-targets/helpers"
 import { getRepoStateHash } from "./repo-state"
 import { AuditChecker } from "./audit-checker"
+import { computeContentHash } from "./audit-cache"
 import {
   AuditFixer
   ProtocolViolationError
 } from "./audit-fixer"
 import report from "./report"
+
+resolvePendingEscalationPath = ->
+  path.join process.cwd(), ".genie", "coffee", "audit", "pending-escalation.json"
+
+savePendingEscalation = ( filePath, data ) ->
+  try
+    dir = path.dirname filePath
+    fs.mkdirSync dir, recursive: true
+    fs.writeFileSync filePath, ( JSON.stringify data, null, 2 ) + "\n", "utf8"
+  catch err
+    console.warn "Failed to save pending escalation marker:", err
+
+readPendingEscalation = ( filePath ) ->
+  try
+    if fs.existsSync filePath
+      raw = fs.readFileSync filePath, "utf8"
+      JSON.parse raw
+    else
+      null
+  catch err
+    console.warn "Failed to read pending escalation marker:", err
+    null
+
+clearPendingEscalation = ( filePath ) ->
+  try
+    if fs.existsSync filePath
+      fs.unlinkSync filePath
+  catch err
+    console.warn "Failed to clear pending escalation marker:", err
 
 discoverTargetFiles = ( targets, PathHelper = Path ) ->
   paths = new Set()
@@ -37,12 +67,16 @@ evaluateConvergence = ( seen, currentHash, newHash ) ->
     action: "continue"
     state: newHash
 
+import defaults from "./defaults"
+
 class AuditOrchestrator
 
   constructor: ( options = {}) ->
-    @options = options.audit
+    @options = Object.assign {}, defaults.audit, options.audit
+    @options.max ?= defaults.audit.max
     @targets = options.targets
     @fix = options.fix ? true
+    @advance = options.advance ? false
 
     @checker = new AuditChecker @options
     @fixer = new AuditFixer @options if @fix
@@ -103,6 +137,29 @@ class AuditOrchestrator
         violations: violations
         totalFiles: targetFiles.length
 
+    if @advance
+      escalationPath = resolvePendingEscalationPath()
+      pending = readPendingEscalation escalationPath
+      if pending?
+        await @checker.ensureReady()
+        await @checker.cache.set pending.hash, pending.ruleId, []
+        clearPendingEscalation escalationPath
+        console.log chalk.green "✔ Advanced past pending escalation on #{ pending.file } [#{ pending.ruleTitle ? pending.ruleId }] (marked as resolved in cache)."
+      else
+        targetFiles = await discoverTargetFiles @targets, Path
+        firstViolation = await @checker.findViolation targetFiles
+        if firstViolation?
+          fileContent = fs.readFileSync firstViolation.file, "utf8"
+          contentHash = computeContentHash fileContent
+          ruleId = firstViolation.rule.id ? firstViolation.rule.codes?[ 0 ] ? firstViolation.rule.title
+          ruleTitle = firstViolation.rule.title ? ruleId
+          await @checker.ensureReady()
+          await @checker.cache.set contentHash, ruleId, []
+          console.log chalk.green "✔ Advanced past first violation on #{ firstViolation.file } [#{ ruleTitle }] (marked as resolved in cache)."
+        else
+          console.log chalk.cyan "No pending escalations or active violations to advance past."
+      @advance = false
+
     @startTime = Date.now()
     initialHash = getRepoStateHash()
     @state = initialHash
@@ -154,6 +211,21 @@ class AuditOrchestrator
         lineDisplay = if reviewIssue.line? then " (line #{ reviewIssue.line })" else ""
         console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ unresolvedIssue.rule }]:"
         console.warn chalk.yellow "  #{ reviewIssue.message }"
+        console.warn chalk.cyan "  To accept this issue and advance, run: npx genie audit:advance"
+
+        try
+          fileContent = fs.readFileSync file, "utf8"
+          ruleId = rule.id ? rule.codes?[ 0 ] ? unresolvedIssue.rule
+          savePendingEscalation resolvePendingEscalationPath(),
+            file: file
+            ruleId: ruleId
+            ruleTitle: unresolvedIssue.rule
+            line: reviewIssue.line
+            hash: computeContentHash fileContent
+            message: reviewIssue.message
+        catch saveError
+          console.warn "Could not record pending escalation:", saveError
+
         break
 
       @fixCount += issueList.length
@@ -186,6 +258,21 @@ class AuditOrchestrator
           lineDisplay = if line? then " (line #{ line })" else ""
           console.warn chalk.yellow "⚠ Audit fix halted for developer review on #{ file }#{ lineDisplay } [#{ ruleTitle }]:"
           console.warn chalk.yellow "  #{ fixError.message }"
+          console.warn chalk.cyan "  To accept this issue and advance, run: npx genie audit:advance"
+
+          try
+            fileContent = fs.readFileSync file, "utf8"
+            ruleId = rule.id ? rule.codes?[ 0 ] ? ruleTitle
+            savePendingEscalation resolvePendingEscalationPath(),
+              file: file
+              ruleId: ruleId
+              ruleTitle: ruleTitle
+              line: line
+              hash: computeContentHash fileContent
+              message: fixError.message
+          catch saveError
+            console.warn "Could not record pending escalation:", saveError
+
           break
 
         if ( fixError instanceof ProtocolViolationError ) ||
@@ -251,5 +338,9 @@ export {
   AuditOrchestrator
   discoverTargetFiles
   evaluateConvergence
+  resolvePendingEscalationPath
+  readPendingEscalation
+  savePendingEscalation
+  clearPendingEscalation
 }
 export default AuditOrchestrator

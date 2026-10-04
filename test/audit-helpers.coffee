@@ -3,6 +3,7 @@ import { test } from "@dashkite/amen"
 import {
   isTransientError
   extractForensicsFromTranscript
+  assertNoDeniedActions
   parseFixResult
 } from "../src/helpers/audit-fixer"
 import {
@@ -20,6 +21,24 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     """
     forensics = extractForensicsFromTranscript sample
     assert.equal forensics.deniedCommand, "node -e 'test'"
+
+  test "extractForensicsFromTranscript captures lastAttemptedCommand from tool_calls when step.error is absent", ->
+    sample = """
+      {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_command","args":{"CommandLine":"\\"pnpm run test:audit\\""}}]}
+    """
+    forensics = extractForensicsFromTranscript sample
+    assert.equal forensics.lastAttemptedCommand, "pnpm run test:audit"
+
+  test "assertNoDeniedActions surfaces exact command from forensics when action name is generic", ->
+    deniedActions = [ { action: "command", display_name: "RunCommand" } ]
+    forensics = lastAttemptedCommand: "pnpm run test:audit"
+    error = null
+    try
+      assertNoDeniedActions deniedActions, forensics
+    catch err
+      error = err
+    assert error?
+    assert ( error.message.includes "Fixer attempted denied command: `pnpm run test:audit`" )
 
   test "extractForensicsFromTranscript parses command failure cleanly", ->
     sample = """

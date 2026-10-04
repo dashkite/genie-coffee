@@ -65,12 +65,20 @@ export default ( Genie ) ->
 
   Genie.on "audit:clean", "coffee:audit:clean"
 
-  Genie.define "coffee:audit:fix", [ "coffee:lint:fix" ], ->
+  Genie.define "coffee:audit:fix", [ "coffee:lint:fix" ], ( args... ) ->
     options = Options.get Genie
-    orchestrator = new AuditOrchestrator options
+    advance = ( "advance" in args ) || ( "advance" in process.argv )
+    orchestrator = new AuditOrchestrator { options..., advance }
     orchestrator.run()
 
   Genie.on "audit:fix", "coffee:audit:fix"
+
+  Genie.define "coffee:audit:advance", [ "coffee:lint:fix" ], ->
+    options = Options.get Genie
+    orchestrator = new AuditOrchestrator { options..., advance: true }
+    orchestrator.run()
+
+  Genie.on "audit:advance", "coffee:audit:advance"
 
   Genie.define "coffee:audit:agent:install", ->
     installAgent()
