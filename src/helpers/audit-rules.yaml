@@ -1,6 +1,8 @@
 # Stage 1: Mechanical & Syntactic (Zero semantic ambiguity)
 
 - id: "c-style-execution"
+  stage: "syntactic"
+  scope: "file"
   title: "Function Invocation and Parentheses"
   codes: ["c-style-execution"]
   check:
@@ -17,6 +19,8 @@
       Never wrap simple argument lists in outer parentheses.
 
 - id: "postfix-return"
+  stage: "syntactic"
+  scope: "file"
   title: "Structural Conditionals for Returns"
   codes: ["postfix-return"]
   check:
@@ -36,6 +40,8 @@
       Never use postfix conditionals on return statements.
 
 - id: "no-arbitrary-abbreviations"
+  stage: "syntactic"
+  scope: "file"
   title: "No Arbitrary Abbreviations"
   description: >
     Identify arbitrary variable or parameter abbreviations (such as `usr`, `el`, `cb`, `fn`, `opts`, `cfg`, `res`, `req`)
@@ -46,25 +52,9 @@
       with fully spelled-out nouns (e.g. `user`, `element`, `callback`, `options`, `config`, `response`).
       Avoid concatenated compound abbreviations; use clean namespaced identifiers.
 
-- id: "avoid-sync-fs"
-  title: "Avoid Synchronous Filesystem Operations"
-  codes: ["avoid-sync-fs"]
-  check:
-    lint: "avoid-sync-fs"
-  description: >
-    Flag synchronous filesystem operations (`fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync`,
-    `fs.mkdirSync`, `fs.statSync`, etc.) in runtime, server, and library code. Synchronous I/O blocks
-    Node's event loop and degrades throughput. Synchronous operations are permitted only in command-line
-    interfaces (CLIs), offline build tools, or pre-event-loop migration scripts.
-    Reference: graph/coffeescript/avoiding-sync-fs.md
-  fix:
-    prompt: >
-      Replace synchronous filesystem calls (`fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync`, etc.)
-      with asynchronous `node:fs/promises` (`FS.readFile`, `FS.writeFile`, `FS.access`, etc.) and `await`.
-      Preserve synchronous operations only if the file is an offline CLI command or build script.
-      Reference: graph/coffeescript/avoiding-sync-fs.md
-
 - id: "line-length"
+  stage: "syntactic"
+  scope: "file"
   title: "Line Length and Code Layout"
   codes: ["line-length"]
   check:
@@ -86,6 +76,8 @@
 # Stage 2: Decomposition & Structural Composition (Small, coherent units)
 
 - id: "function-length"
+  stage: "structural"
+  scope: "file"
   title: "Function Length and Single Responsibility"
   codes: ["max-params"]
   description: >
@@ -99,6 +91,8 @@
       into module-scoped helper functions with clear, descriptive names.
 
 - id: "multiline-anonymous-combinator"
+  stage: "structural"
+  scope: "file"
   title: "Complex Anonymous Combinator Callbacks"
   codes: ["multiline-anonymous-combinator"]
   check:
@@ -114,6 +108,8 @@
       or compress it into a concise 1-line callback placed at the end of the expression.
 
 - id: "interface-contract-returns"
+  stage: "structural"
+  scope: "file"
   title: "Interface Contract Return Violations and Incidental Comprehensions"
   codes: ["incidental-comprehension-return"]
   check:
@@ -131,6 +127,8 @@
       so internal loop results or builder objects are not inadvertently leaked.
 
 - id: "composition-and-state"
+  stage: "structural"
+  scope: "file"
   title: "Prefer Point-Free or State-Reducing Composition"
   description: >
     Flag state accumulation across loose temporary variables (`part1 = ...`, `part2 = ...`, `result = part1 + part2`)
@@ -147,6 +145,8 @@
 # Stage 3: Contract Boundaries & Types (Establishing interface contracts)
 
 - id: "contract-boundary-enforcement"
+  stage: "contract"
+  scope: "project"
   title: "Contract-Based Boundary Enforcement"
   description: >
     Ensure preconditions are strictly enforced at public external boundaries (CLI arguments, HTTP endpoints, file I/O)
@@ -161,6 +161,8 @@
       Reference: graph/dashkite-concepts/concept-contract-based-design.md
 
 - id: "type-classes-and-dispatch"
+  stage: "contract"
+  scope: "project"
   title: "Type Classes and Generic Dispatch"
   description: >
     Flag ad-hoc objects and scattered ad-hoc property checks (`if x.foo && x.bar`). Group related structural
@@ -175,7 +177,29 @@
 
 # Stage 4: Semantic Cleanliness & Error Policy (Operates on established contracts)
 
+- id: "avoid-sync-fs"
+  stage: "semantic"
+  scope: "project"
+  title: "Avoid Synchronous Filesystem Operations"
+  codes: ["avoid-sync-fs"]
+  check:
+    lint: "avoid-sync-fs"
+  description: >
+    Flag synchronous filesystem operations (`fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync`,
+    `fs.mkdirSync`, `fs.statSync`, etc.) in runtime, server, and library code. Synchronous I/O blocks
+    Node's event loop and degrades throughput. Synchronous operations are permitted only in command-line
+    interfaces (CLIs), offline build tools, or pre-event-loop migration scripts.
+    Reference: graph/coffeescript/avoiding-sync-fs.md
+  fix:
+    prompt: >
+      Replace synchronous filesystem calls (`fs.readFileSync`, `fs.writeFileSync`, `fs.existsSync`, etc.)
+      with asynchronous `node:fs/promises` (`FS.readFile`, `FS.writeFile`, `FS.access`, etc.) and `await`.
+      Preserve synchronous operations only if the file is an offline CLI command or build script.
+      Reference: graph/coffeescript/avoiding-sync-fs.md
+
 - id: "superfluous-defensive-checks"
+  stage: "semantic"
+  scope: "project"
   title: "Superfluous Defensive Checks"
   description: >
     Identify defensive checks in internal code that duplicate boundary validation or mask logic errors
@@ -194,6 +218,8 @@
       Reference: graph/dashkite-concepts/concept-contract-based-design.md
 
 - id: "error-handling"
+  stage: "semantic"
+  scope: "file"
   title: "Error Handling and Exception Swallowing"
   description: >
     Flag code throwing primitive strings instead of Error instances, or try/catch blocks that silently swallow

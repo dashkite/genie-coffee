@@ -1,4 +1,6 @@
 import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
 import {
@@ -8,10 +10,15 @@ import {
   parseFixResult
   resolveFixerSchemaPath
   formatAgentArguments
+  checkDiskChanges
+  checkRepoStateChanged
 } from "../src/helpers/audit-fixer"
+import { getRepoStateHash } from "../src/helpers/repo-state"
 import {
   buildIssuesXml
   buildAuditFixPrompt
+  formatScopePolicy
+  formatMandatoryInstructions
 } from "../src/helpers/audit-fix"
 import { parseAuditOutput } from "../src/helpers/audit"
 
@@ -128,6 +135,38 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     assert ( prompt.includes "Remediation Guidance:" )
     assert ( prompt.includes "Use natural string wrapping across multiple lines." )
     assert ( prompt.includes "<issue/>" )
+    assert ( prompt.includes "scope=\"file\"" )
+    assert ( prompt.includes "stage=\"syntactic\"" )
+    assert ( prompt.includes "Surgical Single-File Scope" )
+
+  test "buildAuditFixPrompt generates project-scoped prompt for multi-file rules", ->
+    rule =
+      id: "contract-boundary-enforcement"
+      stage: "contract"
+      scope: "project"
+      title: "Contract-Based Boundary Enforcement"
+      description: "Ensure preconditions are strictly enforced."
+      fix:
+        prompt: "Validate preconditions strictly at public entry points."
+    prompt = buildAuditFixPrompt "src/boundary.coffee", "check = ->", rule, "<issue/>"
+    assert ( prompt.includes "scope=\"project\"" )
+    assert ( prompt.includes "stage=\"contract\"" )
+    assert ( prompt.includes "<scope_policy type=\"project\">" )
+    assert ( prompt.includes "Multi-File Refactoring Scope" )
+    assert ( prompt.includes "Project Refactoring Scope:" )
+    assert ( prompt.includes "git grep" )
+    assert ( prompt.includes "safe_fs/*" )
+
+  test "formatMandatoryInstructions adapts based on scope parameter", ->
+    fileInstructions = formatMandatoryInstructions "src/target.coffee", "file"
+    assert ( fileInstructions.includes "Surgical Scope:" )
+    assert ( fileInstructions.includes "Do NOT modify other files" )
+    assert !( fileInstructions.includes "Project Refactoring Scope:" )
+
+    projectInstructions = formatMandatoryInstructions "src/target.coffee", "project"
+    assert ( projectInstructions.includes "Project Refactoring Scope:" )
+    assert ( projectInstructions.includes "Multi-file inspection" )
+    assert !( projectInstructions.includes "Do NOT modify other files" )
 
   test "resolveFixerSchemaPath locates canonical audit-fix-response.json schema", ->
     schemaPath = resolveFixerSchemaPath()
@@ -177,5 +216,24 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     assert.equal ( parseAuditOutput "{\"issues\":[]}", "test-rule" ).length, 0
     assert.equal ( parseAuditOutput "[]", "test-rule" ).length, 0
     assert.equal ( parseAuditOutput "", "test-rule" ).length, 0
+
+  test "checkDiskChanges detects file modifications cleanly", ->
+    tempFile = path.join os.tmpdir(), "genie-disk-change-#{ Date.now() }.coffee"
+    try
+      fs.writeFileSync tempFile, "initial = 1\n", "utf8"
+      unchanged = await checkDiskChanges tempFile, "initial = 1\n"
+      assert.equal unchanged, null
+
+      fs.writeFileSync tempFile, "modified = 2\n", "utf8"
+      changed = await checkDiskChanges tempFile, "initial = 1\n"
+      assert.equal changed, "modified = 2\n"
+    finally
+      try fs.unlinkSync tempFile catch
+
+  test "checkRepoStateChanged detects repository working tree divergence", ->
+    assert.equal ( checkRepoStateChanged null ), false
+    currentHash = getRepoStateHash()
+    assert.equal ( checkRepoStateChanged currentHash ), false
+    assert.equal ( checkRepoStateChanged "0000000000000000000000000000000000000000" ), true
 
 ]

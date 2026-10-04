@@ -3,7 +3,12 @@ import path from "node:path"
 import os from "node:os"
 import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
-import { AuditChecker } from "../src/helpers/audit-checker"
+import {
+  AuditChecker
+  sortRulesByStage
+  groupRulesByStage
+  ORDERED_STAGES
+} from "../src/helpers/audit-checker"
 import { AuditCache } from "../src/helpers/audit-cache"
 import { rulesConfig as auditRules } from "../src/helpers/audit"
 
@@ -90,6 +95,54 @@ export default test "Audit Checker Traversal & Rule Evaluation", { targets: [ "#
       cachedCount = 0
       await checker.findFileViolation testFile, onCheck
       assert ( cachedCount > 0 )
+
+      checker.close()
+    finally
+      await fs.rm tempDir, recursive: true, force: true
+
+  test "sortRulesByStage orders rules by stage priority", ->
+    rules = [
+      { id: "sem", stage: "semantic" }
+      { id: "syn", stage: "syntactic" }
+      { id: "str", stage: "structural" }
+      { id: "con", stage: "contract" }
+    ]
+    sorted = sortRulesByStage rules
+    assert.equal sorted[ 0 ].id, "syn"
+    assert.equal sorted[ 1 ].id, "str"
+    assert.equal sorted[ 2 ].id, "con"
+    assert.equal sorted[ 3 ].id, "sem"
+
+  test "groupRulesByStage organizes rules into ordered stage buckets", ->
+    rules = [
+      { id: "sem", stage: "semantic" }
+      { id: "syn", stage: "syntactic" }
+    ]
+    grouped = groupRulesByStage rules
+    assert.equal ( grouped.get "syntactic" ).length, 1
+    assert.equal ( grouped.get "semantic" ).length, 1
+    assert.equal ( grouped.get "structural" ).length, 0
+
+  test "findViolation surfaces syntactic violations across files before semantic violations", ->
+    tempDir = await fs.mkdtemp path.join os.tmpdir(), "genie-checker-staged-"
+    # fileA has a semantic violation (avoid-sync-fs)
+    fileA = path.join tempDir, "a-semantic.coffee"
+    # fileB has a syntactic violation (c-style-execution)
+    fileB = path.join tempDir, "b-syntactic.coffee"
+    cacheFile = path.join tempDir, "cache.json"
+
+    await fs.writeFile fileA, "import fs from 'node:fs'\nx = fs.readFileSync 'data.txt'\n", "utf8"
+    await fs.writeFile fileB, "calculate( 1, 2 )\n", "utf8"
+
+    try
+      cache = new AuditCache cachePath: cacheFile
+      checker = new AuditChecker cache: cache, rules: lintAuditRules
+
+      # Even though fileA is first in the list, fileB's syntactic violation MUST be returned first!
+      violation = await checker.findViolation [ fileA, fileB ]
+      assert violation?
+      assert.equal violation.file, fileB
+      assert.equal violation.rule.id, "c-style-execution"
 
       checker.close()
     finally

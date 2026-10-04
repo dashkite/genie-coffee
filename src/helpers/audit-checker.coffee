@@ -8,6 +8,7 @@ import {
   buildAuditPrompt
   parseAuditOutput
 } from "./audit"
+import { STAGE_PRIORITIES } from "./audit-fix"
 import { evaluate } from "./rules"
 
 lintRulesFile = path.join __dirname, "lint-rules.yaml"
@@ -71,12 +72,35 @@ parseAgentResponse = ( response, ruleCode ) ->
   rawOutput = response.response ? ""
   parseAuditOutput rawOutput, ruleCode
 
+ORDERED_STAGES = [ "syntactic", "structural", "contract", "semantic" ]
+
+getRuleStagePriority = ( rule ) ->
+  stage = rule?.stage ? "syntactic"
+  STAGE_PRIORITIES[ stage ] ? 99
+
+sortRulesByStage = ( rules ) ->
+  ( rules.slice() ).sort ( a, b ) ->
+    ( getRuleStagePriority a ) - ( getRuleStagePriority b )
+
+groupRulesByStage = ( rules ) ->
+  byStage = new Map()
+  for stage in ORDERED_STAGES
+    byStage.set stage, []
+  for rule in rules
+    stage = rule?.stage ? "syntactic"
+    if !byStage.has stage
+      byStage.set stage, []
+    ( byStage.get stage ).push rule
+  byStage
+
 class AuditChecker
 
   constructor: ( options = {} ) ->
     @options = options
     @agent = options.agent ? "audit-rule"
-    @rules = options.rules ? auditRules
+    rawRules = options.rules ? auditRules
+    @rules = sortRulesByStage rawRules
+    @rulesByStage = groupRulesByStage @rules
     @lintRules = options.lintRules ? lintRulesCache
     @cache = options.cache ? new AuditCache options
     @session = null
@@ -158,19 +182,37 @@ class AuditChecker
     onCheck? filePath, ( resolveRuleTitle rule ), rule, isCached
     @check content, filePath, rule
 
-  findFileViolation: ( filePath, onCheck ) ->
+  findFileViolationForRules: ( filePath, rules, onCheck ) ->
     await @recycle() if @session?
     content = await readFileContent filePath
     hash = computeContentHash content
-    for rule in @rules
+    for rule in rules
       issues = await @checkFileRule filePath, content, hash, rule, onCheck
       if issues.length > 0
         return formatViolation filePath, rule, issues
     null
 
-  findViolation: ( files, onCheck ) ->
+  findFileViolation: ( filePath, onCheck ) ->
+    @findFileViolationForRules filePath, @rules, onCheck
+
+  findViolationForRules: ( files, rules, onCheck ) ->
     for filePath in files
-      violation = await @findFileViolation filePath, onCheck
+      violation = await @findFileViolationForRules filePath, rules, onCheck
+      if violation?
+        return violation
+    null
+
+  findViolation: ( files, onCheck ) ->
+    for stage in ORDERED_STAGES
+      stageRules = @rulesByStage.get stage
+      continue if !stageRules? || stageRules.length == 0
+      violation = await @findViolationForRules files, stageRules, onCheck
+      if violation?
+        return violation
+    for [ stage, stageRules ] from @rulesByStage
+      continue if stage in ORDERED_STAGES
+      continue if !stageRules? || stageRules.length == 0
+      violation = await @findViolationForRules files, stageRules, onCheck
       if violation?
         return violation
     null
@@ -195,5 +237,8 @@ class AuditChecker
 export {
   AuditChecker
   computeContentHash
+  sortRulesByStage
+  groupRulesByStage
+  ORDERED_STAGES
 }
 export default AuditChecker

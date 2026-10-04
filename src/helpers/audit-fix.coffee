@@ -3,6 +3,15 @@ import path from "node:path"
 import yaml from "js-yaml"
 import { rulesConfig as defaultRulesConfig } from "./audit"
 
+VALID_STAGES = [ "syntactic", "structural", "contract", "semantic" ]
+VALID_SCOPES = [ "file", "project" ]
+
+STAGE_PRIORITIES =
+  syntactic: 1
+  structural: 2
+  contract: 3
+  semantic: 4
+
 validateRuleContract = ( rule ) ->
   if !rule? || typeof rule.id != "string" || rule.id.trim() == ""
     throw new Error "Audit rule must have a non-empty string id"
@@ -12,6 +21,12 @@ validateRuleContract = ( rule ) ->
     throw new Error "Audit rule must have a non-empty string description"
   if rule.codes? && !Array.isArray rule.codes
     throw new Error "Audit rule codes must be an array"
+  if rule.stage? && !( rule.stage in VALID_STAGES )
+    throw new Error "Audit rule stage must be one of: #{ VALID_STAGES.join ", " }"
+  if rule.scope? && !( rule.scope in VALID_SCOPES )
+    throw new Error "Audit rule scope must be one of: #{ VALID_SCOPES.join ", " }"
+  rule.stage ?= "syntactic"
+  rule.scope ?= "file"
   return
 
 validateAuditRulesConfig = ( config ) ->
@@ -121,7 +136,7 @@ import {
   parseAgentResponse
 } from "./audit-response"
 
-mandatoryInstructionsTemplate = """
+fileInstructionsTemplate = """
 <mandatory_instructions>
 1. Surgical Scope:
    Focus strictly and exclusively on %FILE_PATH%.
@@ -138,12 +153,12 @@ mandatoryInstructionsTemplate = """
    `rm`, `ls`, or unapproved npm scripts like `pnpm run test:audit`) are
    strictly blocked and will abort the session.
 3. Sanctioned Tools & Workflows:
-   - Multi-file inspection: `safe_fs/*` tools (`safe_grep`, `safe_find`,
-     `safe_lines`, `safe_file_info`) and `view_file` are permitted when
-     refactoring across multiple files or inspecting related module contracts.
+   - File inspection: Coordinates and source are already provided. Only call
+     `view_file` (with StartLine/EndLine) if you need broader context outside
+     the provided lines.
    - Editing code: Apply edits directly to %FILE_PATH% using
      `replace_file_content` or `write_to_file`. NEVER use `sed`, `awk`, or
-     bash scripts.
+     bash scripts. Do NOT modify other files.
    - Status & diffs: When `replace_file_content` succeeds, your edit is
      applied. Do NOT call `git diff` or `git status` solely to re-verify
      successful edits.
@@ -205,6 +220,98 @@ mandatoryInstructionsTemplate = """
 </mandatory_instructions>
 """
 
+projectInstructionsTemplate = """
+<mandatory_instructions>
+1. Project Refactoring Scope:
+   The primary violation was detected in %FILE_PATH%, but resolving this issue
+   may require refactoring callers, extracting shared helper modules, or aligning
+   interface contracts across this repository.
+   You are permitted to search the repository (`git grep`, `safe_fs` tools,
+   `view_file`) and modify related files (`replace_file_content`, `write_to_file`,
+   `npx rm-repo-file`).
+   Stay strictly focused on resolving the declared violation and directly
+   affected callers/dependencies. Do NOT perform unprompted refactoring on
+   unrelated modules. Do NOT explore parent repositories (`..`).
+   If the target code already conforms to the rule or the detected issue appears
+   to be a false positive, do NOT explore repository directories (`ls`) or
+   inspect linter rule definitions. Immediately halt and report a false positive
+   (Outcome 3) explaining why the code conforms.
+2. Headless Sandbox Enforcement:
+   Unapproved shell commands (`node -e`, `python3 -c`, `coffee -e`, `find`,
+   `rm`, `ls`, or unapproved npm scripts like `pnpm run test:audit`) are
+   strictly blocked and will abort the session.
+3. Sanctioned Tools & Workflows:
+   - Multi-file inspection: `safe_fs/*` tools (`safe_grep`, `safe_find`,
+     `safe_lines`, `safe_file_info`), `git grep`, and `view_file` (with
+     line ranges) are permitted to inspect callers and related module contracts.
+     Inspect specific line ranges rather than loading entire files.
+   - Editing code: Apply edits using `replace_file_content` or `write_to_file`
+     to %FILE_PATH% and directly affected callers/helpers. NEVER use `sed`,
+     `awk`, or bash scripts.
+   - Status & diffs: When `replace_file_content` succeeds, your edit is
+     applied. Do NOT call `git diff` or `git status` solely to re-verify
+     successful edits.
+   - Deleting files during decomposition: Use `npx rm-repo-file <path>`.
+     NEVER use `rm`, `rm -rf`, or `unlink`.
+   - Regression verification: Run `pnpm test` ONCE after completing your edits
+     to confirm tests pass across the repository. NEVER run `pnpm run test:audit`,
+     slow test targets, or recursive linter commands; permitted testing is strictly
+     `pnpm test`.
+   - Reactive command execution: If `pnpm test` runs as a background task,
+     DO NOT poll with `manage_task status`, DO NOT schedule timers, and DO NOT
+     inspect logs. Cease calling tools immediately; the messaging system will
+     resume execution when the command completes.
+4. Output Contract:
+   You MUST terminate your response with structured JSON conforming to
+   the output schema with EXACTLY ONE of the following three outcomes:
+
+   [OUTCOME 1: Code Remediation (Fixed)]
+   If you applied edits via tools or are providing the fixed code in
+   the response:
+   ```json
+   {
+     "status": "fixed",
+     "code": "# Optional: complete updated source code if not applied via tools"
+   }
+   ```
+
+   [OUTCOME 2: Developer Escalation]
+   If resolving the violation is fundamentally ambiguous, breaks public
+   interface contracts, or requires redesigning architectural lifecycle/state
+   machines, do NOT make speculative edits. Instead, halt and emit:
+   ```json
+   {
+     "status": "escalation",
+     "line": <line_number_where_issue_arises>,
+     "message": "<Detailed explanation of why developer intervention is needed>"
+   }
+   ```
+
+   [OUTCOME 3: False Positive]
+   If the target code already conforms to the rule, the flagged operation is
+   valid in this specific context (e.g. CLI script or tool context), or the
+   linter rule assumption does not apply, emit:
+   ```json
+   {
+     "status": "false-positive",
+     "line": <line_number_where_issue_arises>,
+     "message": "<Technical explanation of why the issue is a false positive>"
+   }
+   ```
+
+   CRITICAL CONSTRAINTS:
+   - NEVER output literal placeholder text such as "Explanation of...", "Why
+     developer intervention is required", or "<Detailed...".
+   - State your actual technical findings and the specific line number where
+     the conflict arises.
+   - Output valid JSON conforming to the schema.
+   - Any response containing neither valid tool modifications, status fixed,
+     status escalation, nor status false-positive violates the output contract.
+</mandatory_instructions>
+"""
+
+mandatoryInstructionsTemplate = fileInstructionsTemplate
+
 formatRemediationBlock = ( rule ) ->
   if !rule?.fix?.prompt?
     return ""
@@ -241,23 +348,53 @@ formatSourceSection = ( filePath, input ) ->
   </original_source>
   """
 
-formatMandatoryInstructions = ( filePath ) ->
-  mandatoryInstructionsTemplate.replace /%FILE_PATH%/g, filePath
+formatMandatoryInstructions = ( filePath, scope = "file" ) ->
+  template = if scope == "project"
+    projectInstructionsTemplate
+  else
+    fileInstructionsTemplate
+  template.replace /%FILE_PATH%/g, filePath
 
-formatAuditTaskHeader = ( filePath, input ) ->
+formatScopePolicy = ( scope, filePath ) ->
+  if scope == "project"
+    """
+    <scope_policy type="project">
+      Primary Target: #{ filePath }
+      Multi-File Refactoring Scope: You are permitted to inspect and refactor
+      related files, callers, dependent modules, and tests within this repository
+      solely to resolve this violation (e.g. updating call sites to 'await' an
+      async function, extracting shared helper modules, or aligning interface
+      contracts). Do NOT perform unprompted refactoring on unrelated code.
+      Stay strictly within this repository; do NOT explore parent repositories.
+    </scope_policy>
+    """
+  else
+    """
+    <scope_policy type="file">
+      Primary Target: #{ filePath }
+      Surgical Single-File Scope: Focus strictly and exclusively on refactoring
+      #{ filePath }. Do NOT edit or refactor any other files.
+    </scope_policy>
+    """
+
+formatAuditTaskHeader = ( filePath, input, rule = {} ) ->
   lineCount = ( input?.split "\n" )?.length ? 0
+  scope = rule.scope ? "file"
+  stage = rule.stage ? "syntactic"
   """
-  <audit_task type="remediation">
+  <audit_task type="remediation" scope="#{ scope }" stage="#{ stage }">
     <target_file path="#{ filePath }" lines="#{ lineCount }" />
   """
 
-buildAuditFixPrompt = ( filePath, input, rule, issuesXml ) ->
+buildAuditFixPrompt = ( filePath, input, rule = {}, issuesXml ) ->
+  scope = rule.scope ? "file"
   [
-    formatAuditTaskHeader filePath, input
+    formatAuditTaskHeader filePath, input, rule
+    formatScopePolicy scope, filePath
     formatRuleSpecification rule
     formatDetectedIssues issuesXml
     formatSourceSection filePath, input
-    formatMandatoryInstructions filePath
+    formatMandatoryInstructions filePath, scope
     "</audit_task>"
   ].join "\n\n"
 
@@ -276,7 +413,15 @@ export {
   groupIssuesByRule
   findRuleForIssue
   buildAuditFixPrompt
+  formatAuditTaskHeader
+  formatScopePolicy
+  formatMandatoryInstructions
   extractFixedCode
   extractEscalation
   parseAgentResponse
+  STAGE_PRIORITIES
+  VALID_STAGES
+  VALID_SCOPES
+  validateRuleContract
+  validateAuditRulesConfig
 }

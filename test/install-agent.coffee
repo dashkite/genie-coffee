@@ -39,6 +39,8 @@ export default test "install-agent helper", { targets: [ "#standard" ] }, [
       assert ( content.includes "commandExecutionPolicy: auto" )
       assert ( content.includes "view_file" )
       assert ( content.includes "run_command" )
+      assert ( content.includes "Refactoring Scope & Discipline:" )
+      assert ( content.includes "For project scope:" )
     finally
       fs.rmSync tempRoot, recursive: true, force: true
 

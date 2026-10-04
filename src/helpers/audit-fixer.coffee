@@ -14,6 +14,7 @@ import {
   PlaceholderEchoError
   InvalidCoordinateError
 } from "./audit-response"
+import { getRepoStateHash } from "./repo-state"
 
 TRANSIENT_NETWORK_CODES = [
   "ETIMEDOUT"
@@ -289,6 +290,15 @@ checkDiskChanges = ( filePath, originalContent ) ->
   diskContent = await fs.readFile filePath, "utf8"
   if diskContent != originalContent then diskContent else null
 
+checkRepoStateChanged = ( initialRepoHash ) ->
+  if !initialRepoHash?
+    return false
+  try
+    currentHash = getRepoStateHash()
+    currentHash != initialRepoHash
+  catch
+    false
+
 resolveDeniedCommand = ( action, forensics ) ->
   forensics?.deniedCommand ? forensics?.lastAttemptedCommand ?
     cleanCommandString action.command ? action.args?.CommandLine
@@ -432,6 +442,7 @@ class AuditFixer
 
   _executeFix: ( filePath, rule, issues ) ->
     guardRecursion()
+    initialRepoHash = try getRepoStateHash() catch then null
     content = await fs.readFile filePath, "utf8"
     parsed = await @_runAgentFix filePath, content, rule, issues
     lineCount = ( content.split "\n" ).length
@@ -449,6 +460,10 @@ class AuditFixer
     diskContent = await checkDiskChanges filePath, content
     if diskContent?
       return diskContent
+
+    if checkRepoStateChanged initialRepoHash
+      return status: "fixed", modifiedRepo: true
+
     @_applyFixResponse filePath, content, parsed
 
 export {
@@ -463,5 +478,7 @@ export {
   isStreamInterruptedMessage
   resolveFixerSchemaPath
   formatAgentArguments
+  checkDiskChanges
+  checkRepoStateChanged
 }
 export default AuditFixer

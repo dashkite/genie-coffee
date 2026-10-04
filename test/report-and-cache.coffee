@@ -6,7 +6,16 @@ import path from "node:path"
 import { report, formatPretty, formatXml, isPretty, escapeXml } from "../src/helpers/report"
 import cached from "../src/helpers/cached"
 import lint from "../src/helpers/lint"
-import { buildIssuesXml, auditGuidelineByCode, groupIssuesByRule, findRuleForIssue } from "../src/helpers/audit-fix"
+import {
+  buildIssuesXml
+  auditGuidelineByCode
+  groupIssuesByRule
+  findRuleForIssue
+  validateRuleContract
+  VALID_STAGES
+  VALID_SCOPES
+  STAGE_PRIORITIES
+} from "../src/helpers/audit-fix"
 import { rulesConfig } from "../src/helpers/audit"
 
 export default test "Report and Cache Dynamic Formatting", { targets: [ "#standard", "#lint" ] }, [
@@ -273,12 +282,55 @@ export default test "Report and Cache Dynamic Formatting", { targets: [ "#standa
     unknownBlock = xml.split( "<issue" ).find ( s ) -> s.includes "unknown-code"
     assert.equal ( unknownBlock.includes "<guideline>" ), false
 
-  test "all audit rules in audit-rules.yaml define id, title, and description", ->
+  test "all audit rules in audit-rules.yaml define id, title, description, stage, and scope", ->
     assert ( rulesConfig.length > 0 )
     for rule in rulesConfig
       assert ( typeof rule.id == "string" ) && ( rule.id.length > 0 )
       assert ( typeof rule.title == "string" ) && ( rule.title.length > 0 )
       assert ( typeof rule.description == "string" ) && ( rule.description.length > 0 )
+      assert ( rule.stage in VALID_STAGES )
+      assert ( rule.scope in VALID_SCOPES )
+
+  test "validateRuleContract enforces valid stage and scope with defaults", ->
+    validRule =
+      id: "test-rule"
+      title: "Test Title"
+      description: "Test Description"
+      stage: "contract"
+      scope: "project"
+    validateRuleContract validRule
+    assert.equal validRule.stage, "contract"
+    assert.equal validRule.scope, "project"
+
+    ruleWithDefaults =
+      id: "test-rule-defaults"
+      title: "Test Title"
+      description: "Test Description"
+    validateRuleContract ruleWithDefaults
+    assert.equal ruleWithDefaults.stage, "syntactic"
+    assert.equal ruleWithDefaults.scope, "file"
+
+    threwStage = false
+    try
+      validateRuleContract
+        id: "bad-stage"
+        title: "Bad"
+        description: "Bad"
+        stage: "nonexistent"
+    catch
+      threwStage = true
+    assert threwStage
+
+    threwScope = false
+    try
+      validateRuleContract
+        id: "bad-scope"
+        title: "Bad"
+        description: "Bad"
+        scope: "galaxy"
+    catch
+      threwScope = true
+    assert threwScope
 
   test "groupIssuesByRule groups issues by matching rule type", ->
     sampleIssues = [

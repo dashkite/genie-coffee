@@ -2,4 +2,5 @@ coffee:
   audit:
     advance: true
     max:
-      duration: 28800000 # 8 hours in milliseconds
+      # duration: 28800000 # 8 hours
+      duration: 600000 # 10 minutes
