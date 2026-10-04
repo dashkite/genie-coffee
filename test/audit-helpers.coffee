@@ -3,6 +3,7 @@ import { test } from "@dashkite/amen"
 import {
   isTransientError
   extractForensicsFromTranscript
+  parseFixResult
 } from "../src/helpers/audit-fixer"
 import {
   buildIssuesXml
@@ -40,12 +41,22 @@ export default test "Audit Forensics & Fix Helpers", { targets: [ "#standard" ] 
     assert.equal ( isTransientError { code: "ENOENT" } ), false
     assert.equal ( isTransientError new Error "Generic error" ), false
 
-  test "isTransientError classifies interrupted stream as transient", ->
-    streamError = new Error "The stream was interrupted. Please continue the task you were working on."
-    nestedError = new Error "Fixer produced no changes: Error: The stream was interrupted."
+  test "isTransientError classifies structured stream interruption as transient", ->
+    streamError = new Error "Subprocess stream was interrupted"
+    streamError.code = "ERR_STREAM_INTERRUPTED"
     assert.equal ( isTransientError streamError ), true
-    assert.equal ( isTransientError nestedError ), true
-    assert.equal ( isTransientError "stream was interrupted" ), true
+    assert.equal ( isTransientError { code: "ERR_STREAM_INTERRUPTED" } ), true
+    assert.equal ( isTransientError new Error "The stream was interrupted" ), false
+    assert.equal ( isTransientError "stream was interrupted" ), false
+
+  test "parseFixResult normalizes stream interruption into ERR_STREAM_INTERRUPTED", ->
+    threw = false
+    try
+      parseFixResult "The stream was interrupted. Please continue the task you were working on."
+    catch err
+      threw = true
+      assert.equal err.code, "ERR_STREAM_INTERRUPTED"
+    assert threw
 
   test "buildIssuesXml formats issue nodes with line, task, and code", ->
     issues = [

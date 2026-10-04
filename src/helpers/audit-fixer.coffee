@@ -1,4 +1,4 @@
-import fs from "node:fs"
+import fs from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
 import execa from "execa"
@@ -44,11 +44,10 @@ isTransientHttpError = ( error ) ->
     ( isTransientStatusCode error.statusCode ? error.status )
 
 isTransientStreamError = ( error ) ->
-  message = error?.message ? ( if typeof error == "string" then error else "" )
-  ( message.includes "stream was interrupted" ) ||
-    ( message.includes "The stream was interrupted" )
+  error?.code == "ERR_STREAM_INTERRUPTED"
 
 isTransientError = ( error ) ->
+  return false if !error? || typeof error != "object"
   ( isTransientHttpError error ) ||
     ( isTransientNetworkError error ) ||
     ( isTransientStreamError error )
@@ -122,7 +121,7 @@ getTranscriptPath = ( conversationId ) ->
 
 readTranscriptContent = ( transcriptPath ) ->
   try
-    fs.readFileSync transcriptPath, "utf8"
+    await fs.readFile transcriptPath, "utf8"
   catch readError
     console.warn "Failed to read transcript:", readError
     null
@@ -136,14 +135,35 @@ buildFixPrompt = ( filePath, content, rule, issues ) ->
   issuesXml = buildIssuesXml issues, filePath
   buildAuditFixPrompt filePath, content, rule, issuesXml
 
-runFixAgent = ( agent, prompt ) ->
-  agentArguments = [ "--agent", agent, "--mode", "accept-edits" ]
-  commandArguments = agentArguments.concat [
-    "--output-format", "json", "--print", prompt
+formatAgentArguments = ( agent, prompt ) ->
+  [
+    "--agent", agent
+    "--mode", "accept-edits"
+    "--output-format", "json"
+    "--print", prompt
   ]
+
+isStreamInterruptedMessage = ( text ) ->
+  return false if !text? || typeof text != "string"
+  ( text.includes "stream was interrupted" ) ||
+    ( text.includes "The stream was interrupted" )
+
+executeAgentProcess = ( commandArguments ) ->
   auditEnvironment = Object.assign {}, process.env, GENIE_COFFEE_AUDIT: "true"
-  result = await execa "agy", commandArguments, env: auditEnvironment
-  result?.stdout ? ""
+  try
+    result = await execa "agy", commandArguments, env: auditEnvironment
+    result?.stdout ? ""
+  catch processError
+    output = "#{ processError.stderr ? "" } #{ processError.stdout ? "" } #{ processError.message ? "" }"
+    if isStreamInterruptedMessage output
+      streamError = new Error "Subprocess stream was interrupted"
+      streamError.code = "ERR_STREAM_INTERRUPTED"
+      throw streamError
+    throw processError
+
+runFixAgent = ( agent, prompt ) ->
+  commandArguments = formatAgentArguments agent, prompt
+  await executeAgentProcess commandArguments
 
 createParsedResult = ( parsed ) ->
   conversationId: parsed.conversation_id ? null
@@ -155,11 +175,16 @@ parseFixResult = ( stdout ) ->
   try
     createParsedResult JSON.parse stdout
   catch parseError
+    trimmed = stdout?.trim() ? ""
+    if isStreamInterruptedMessage trimmed
+      streamError = new Error "Subprocess stream was interrupted"
+      streamError.code = "ERR_STREAM_INTERRUPTED"
+      throw streamError
     console.warn "Failed to parse fix result:", parseError
     { conversationId: null, deniedActions: [], response: stdout, tokens: 0 }
 
 checkDiskChanges = ( filePath, originalContent ) ->
-  diskContent = fs.readFileSync filePath, "utf8"
+  diskContent = await fs.readFile filePath, "utf8"
   if diskContent != originalContent then diskContent else null
 
 assertNoDeniedActions = ( deniedActions ) ->
@@ -193,6 +218,31 @@ assertFixSucceeded = ( deniedActions, forensics, response ) ->
   assertForensicsOutput forensics
   assertChangesProduced response
 
+handleResponseParseError = ( parsed, forensics, parseError ) ->
+  hasFailure = ( parsed.deniedActions?.length > 0 ) ||
+    forensics?.deniedCommand? ||
+    forensics?.error? ||
+    forensics?.testFailure?
+  if hasFailure
+    assertFixSucceeded parsed.deniedActions, forensics, parsed.response
+  throw parseError
+
+assertNotEscalation = ( responseResult ) ->
+  if responseResult?.type == "escalation"
+    escalationError = new Error responseResult.message
+    escalationError.isNeedsReview = true
+    escalationError.severity = "needs-review"
+    escalationError.line = responseResult.line
+    throw escalationError
+  return
+
+applyFixedCode = ( filePath, originalContent, responseResult ) ->
+  if ( responseResult?.type == "fixed_code" ) &&
+     ( responseResult.code != originalContent )
+    await fs.writeFile filePath, responseResult.code, "utf8"
+    return responseResult.code
+  null
+
 class AuditFixer
 
   constructor: ( options = {} ) ->
@@ -213,7 +263,7 @@ class AuditFixer
     return
 
   _extractTranscriptForensics: ( conversationId ) ->
-    content = readTranscriptContent getTranscriptPath conversationId
+    content = await readTranscriptContent getTranscriptPath conversationId
     if content?
       return extractForensicsFromTranscript content
     null
@@ -224,45 +274,35 @@ class AuditFixer
     @tokens += parsed.tokens
     parsed
 
+  _assertFixSucceeded: ( parsed ) ->
+    forensics = await @_extractTranscriptForensics parsed.conversationId
+    assertFixSucceeded parsed.deniedActions, forensics, parsed.response
+
+  _parseResponse: ( parsed, filePath, lineCount ) ->
+    options = filePath: filePath, lineCount: lineCount
+    try
+      parseAgentResponse parsed.response, options
+    catch parseError
+      forensics = await @_extractTranscriptForensics parsed.conversationId
+      handleResponseParseError parsed, forensics, parseError
+
+  _applyFixResponse: ( filePath, content, parsed ) ->
+    lineCount = ( content.split "\n" ).length
+    result = await @_parseResponse parsed, filePath, lineCount
+    assertNotEscalation result
+    fixedCode = await applyFixedCode filePath, content, result
+    if fixedCode?
+      return fixedCode
+    await @_assertFixSucceeded parsed
+
   _executeFix: ( filePath, rule, issues ) ->
     guardRecursion()
-    content = fs.readFileSync filePath, "utf8"
-    lineCount = ( content.split "\n" ).length
+    content = await fs.readFile filePath, "utf8"
     parsed = await @_runAgentFix filePath, content, rule, issues
-
-    diskContent = checkDiskChanges filePath, content
+    diskContent = await checkDiskChanges filePath, content
     if diskContent?
       return diskContent
-
-    options =
-      filePath: filePath
-      lineCount: lineCount
-
-    responseResult = null
-    try
-      responseResult = parseAgentResponse parsed.response, options
-    catch parseError
-      forensics = @_extractTranscriptForensics parsed.conversationId
-      if ( parsed.deniedActions?.length > 0 ) ||
-         forensics?.deniedCommand? ||
-         forensics?.error? ||
-         forensics?.testFailure?
-        assertFixSucceeded parsed.deniedActions, forensics, parsed.response
-      throw parseError
-
-    if responseResult?.type == "escalation"
-      escalationError = new Error responseResult.message
-      escalationError.isNeedsReview = true
-      escalationError.severity = "needs-review"
-      escalationError.line = responseResult.line
-      throw escalationError
-
-    if ( responseResult?.type == "fixed_code" ) && ( responseResult.code != content )
-      fs.writeFileSync filePath, responseResult.code, "utf8"
-      return responseResult.code
-
-    forensics = @_extractTranscriptForensics parsed.conversationId
-    assertFixSucceeded parsed.deniedActions, forensics, parsed.response
+    await @_applyFixResponse filePath, content, parsed
 
 export {
   AuditFixer
@@ -271,5 +311,7 @@ export {
   ProtocolViolationError
   PlaceholderEchoError
   InvalidCoordinateError
+  parseFixResult
+  isStreamInterruptedMessage
 }
 export default AuditFixer
