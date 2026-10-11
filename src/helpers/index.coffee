@@ -1,6 +1,5 @@
 import FS from "node:fs/promises"
-import Path from "node:path"
-import { command as exec } from "execa"
+import { spawn } from "node:child_process"
 
 exists = ( path ) ->
   try
@@ -9,11 +8,14 @@ exists = ( path ) ->
   catch
     false
 
-sh = ( action, options ) ->
-  result = await exec action, 
-    { stdout: "inherit", stderr: "inherit", shell: true, options... }
-  if result.exitCode != 0
-    throw new Error result.stderr
-  else result
+sh = ( action, options = {} ) ->
+  new Promise ( resolve, reject ) ->
+    child = spawn action, Object.assign { shell: true, stdio: "inherit" }, options
+    child.on "close", ( code ) ->
+      if code == 0
+        resolve code
+      else
+        reject new Error "Command failed with exit code #{ code }: #{ action }"
+    child.on "error", reject
 
 export { exists, sh }

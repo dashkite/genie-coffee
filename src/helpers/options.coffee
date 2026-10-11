@@ -17,8 +17,10 @@ merge = ( a, b ) ->
         else
           result[ key ] = value
       result
-    else b
-  else b
+    else
+      b
+  else
+    b
 
 expand = ( targets ) ->
   result = {}
@@ -26,21 +28,13 @@ expand = ( targets ) ->
     result[ target ] = defaults.targets[ target ]
   result
 
-zeroes =
-  iterations: 0
-  tokens: 0
-  duration: 0
-
 Options =
 
   get: ( Genie ) ->
     _options = ( Genie.get "coffee" ) ? {}
     options = merge defaults, _options
-    if Array.isArray options.targets
+    if ( Array.isArray options.targets )
       options.targets = expand options.targets
-    # override defaults completely if present
-    if _options.audit?.max?
-      options.audit.max = { zeroes..., _options.audit.max... }
     options
 
 export default Options

@@ -1,55 +1,66 @@
 import assert from "@dashkite/assert"
 import { test } from "@dashkite/amen"
 import print from "@dashkite/amen-console"
-
-import initializer from "../src/"
-import lintRulesTests from "./lint-rules"
-import lintFixesTests from "./lint-fixes"
-import rulesBehaviorsTests from "./rules-behaviors"
-import auditRulesTests from "./audit-rules"
-import reportAndCacheTests from "./report-and-cache"
-import rmRepoFileTests from "./rm-repo-file"
-import installAgentTests from "./install-agent"
-import repoStateTests from "./repo-state"
-import agentSessionTests from "./agent-session"
-import auditCacheTests from "./audit-cache"
-import auditCheckerTests from "./audit-checker"
-import auditConvergenceTests from "./audit-convergence"
-import auditHelpersTests from "./audit-helpers"
-import auditResponseTests from "./audit-response"
-# import auditOrchestratorTests from "./audit-orchestrator"
+import initializer from "../src/index"
+import { exists, sh } from "../src/helpers/index"
+import Options from "../src/helpers/options"
 
 do ->
 
-  activeTargets =
-    if process.env.GENIE_COFFEE_AUDIT?
-      [ "#standard" ]
-    else if process.env.targets?
-      ( process.env.targets.split /\s+/ ).map ( t ) ->
-        if t.startsWith "#" then t else "##{ t }"
-    else
-      [ "#standard" ]
+  suite = test "Genie Coffee", [
 
-  suite = test "Genie Coffee", { active: activeTargets }, [
+    test "Preset Export", ->
+      assert.equal ( typeof initializer ), "function"
 
-    test "import", { targets: [ "#standard", "#lint" ] }, ->
-      assert.equal typeof initializer, "function"
+    test "Task Registration", ->
+      defined = {}
+      hooked = {}
+      mockGenie =
+        define: ( name, dependencies..., handler ) ->
+          defined[ name ] = { dependencies, handler }
+        on: ( event, task ) ->
+          hooked[ event ] = task
+        get: ( key ) ->
+          targets: [ "node" ]
 
-    repoStateTests
-    agentSessionTests
-    auditCacheTests
-    auditCheckerTests
-    auditConvergenceTests
-    auditHelpersTests
-    auditResponseTests
-    # auditOrchestratorTests
-    lintRulesTests
-    lintFixesTests
-    rulesBehaviorsTests
-    reportAndCacheTests
-    auditRulesTests
-    rmRepoFileTests
-    installAgentTests
+      initializer mockGenie
+
+      expectedTasks = [
+        "coffee:build"
+        "coffee"
+        "coffee:clean"
+        "coffee:test"
+      ]
+
+      for name in expectedTasks
+        assert ( defined[ name ]? ), "Task [ #{ name } ] should be defined"
+
+      assert.equal hooked[ "build" ], "coffee:build"
+      assert.equal hooked[ "test" ], "coffee:test"
+
+    test "Options Helpers", ->
+      mockGenie =
+        get: ( key ) ->
+          targets: [ "node" ]
+
+      options = Options.get mockGenie
+      assert ( Array.isArray options.targets?.node )
+
+    test "Filesystem & Shell Helpers", [
+
+      test "exists helper detects existing file", ->
+        result = await exists "package.json"
+        assert.equal result, true
+
+      test "exists helper returns false for missing file", ->
+        result = await exists "non-existent-file-xyz.txt"
+        assert.equal result, false
+
+      test "sh helper executes command", ->
+        code = await sh "node -e 'process.exit(0)'"
+        assert.equal code, 0
+
+    ]
 
   ]
 

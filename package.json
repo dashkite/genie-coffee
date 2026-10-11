@@ -14,14 +14,10 @@
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Daniel Yoder",
   "files": [
-    "bin",
     "build/src",
     "build/browser/src",
     "build/node/src"
   ],
-  "bin": {
-    "rm-repo-file": "bin/rm-repo-file.js"
-  },
   "exports": {
     ".": "./build/src/index.js",
     "./*": "./build/src/*.js"
@@ -29,7 +25,6 @@
   "scripts": {
     "build": "scripts/build",
     "test": "CI=true scripts/test",
-    "test:audit": "CI=true targets='#audit' scripts/test",
     "release": "genie release"
   },
   "devDependencies": {
@@ -47,11 +42,6 @@
     "@dashkite/joy": "link:../joy",
     "@dashkite/masonry": "^0.21.0",
     "@dashkite/masonry-coffee": "link:../masonry-coffee",
-    "@dashkite/masonry-targets": "^0.9.0",
-    "chalk": "4",
-    "eslint": "^8.57.1",
-    "execa": "^5.1.1",
-    "fast-xml-parser": "^5.11.2",
-    "js-yaml": "^5.4.2"
+    "@dashkite/masonry-targets": "^0.9.0"
   }
 }

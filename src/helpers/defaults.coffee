@@ -21,15 +21,5 @@ defaults =
         ]
       }
     ]
-  audit:
-    advance: false
-    max:
-      iterations: 30
-      tokens: 500000
-      duration: 15 * 60 * 1000
-    session:
-      max:
-        turns: 25
-        tokens: 100000
 
 export default defaults
