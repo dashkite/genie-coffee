@@ -1,6 +1,3 @@
 coffee:
   audit:
     autonomous: true
-    max:
-      # duration: 28800000 # 8 hours
-      duration: 600000 # 10 minutes
